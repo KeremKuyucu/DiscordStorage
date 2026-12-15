@@ -1,19 +1,19 @@
-# Release Template / Sürüm Şablonu
+# Release Template
 
-Bu dosyayı yeni sürüm notları yazarken şablon olarak kullanın.
-Aşağıdaki şablonu kopyalayıp `[PLACEHOLDER]` kısımlarını doldurun.
-Dosya adı RELEASE_X.X.X.md olacak.
+Use this file as a template when writing release notes.
+Copy the template below, fill in the `[PLACEHOLDER]` fields, and save it as `RELEASE_X.X.X.md`.
+
 ---
 
-## 📦 Version [X.X.X] – [Short Title in English]
+## 📦 Version [X.X.X] – [Short Title]
 
 ### 🚀 Changes
 
 * **[Feature/Fix Name]:**
-  [Description of the change in English]
+  [Description of the change]
 
 * **[Feature/Fix Name]:**
-  [Description of the change in English]
+  [Description of the change]
 
 ### 🐛 Bug Fixes
 
@@ -26,38 +26,17 @@ Dosya adı RELEASE_X.X.X.md olacak.
 
 ---
 
-## 📦 Sürüm [X.X.X] – [Kısa Başlık Türkçe]
+# Emoji Reference
 
-### 🚀 Değişiklikler
-
-* **[Özellik/Düzeltme Adı]:**
-  [Değişikliğin Türkçe açıklaması]
-
-* **[Özellik/Düzeltme Adı]:**
-  [Değişikliğin Türkçe açıklaması]
-
-### 🐛 Hata Düzeltmeleri
-
-* [Hata düzeltmesi açıklaması]
-* [Hata düzeltmesi açıklaması]
-
-### ⚠️ Kırıcı Değişiklikler (varsa)
-
-* [Kırıcı değişiklik açıklaması]
-
----
-
-# Emoji Referansı / Emoji Reference
-
-| Emoji | Kullanım / Usage |
-|-------|------------------|
-| 📦 | Sürüm başlığı / Version header |
-| 🚀 | Yeni özellikler / New features |
-| 🐛 | Hata düzeltmeleri / Bug fixes |
-| ⚠️ | Kırıcı değişiklikler / Breaking changes |
-| 🔒 | Güvenlik / Security |
-| ⚡ | Performans / Performance |
-| 🎨 | UI/UX değişiklikleri / UI/UX changes |
-| 🔧 | Yapılandırma / Configuration |
-| 📝 | Dokümantasyon / Documentation |
-| 🌐 | Yerelleştirme / Localization |
+| Emoji | Usage |
+|-------|-------|
+| 📦 | Version header |
+| 🚀 | New features |
+| 🐛 | Bug fixes |
+| ⚠️ | Breaking changes |
+| 🔒 | Security |
+| ⚡ | Performance |
+| 🎨 | UI/UX changes |
+| 🔧 | Configuration |
+| 📝 | Documentation |
+| 🌐 | Localization |

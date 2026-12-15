@@ -37,8 +37,8 @@ def get_current_version() -> str:
 
 def get_git_context(version: str) -> tuple[str, str, str]:
     """
-    Hedef sürümden önceki son tag'i ve iki sürüm arasındaki
-    detaylı commit geçmişini ve dosya diff istatistiklerini döndürür.
+    Find the previous release tag before the target version and return
+    commit history and diff stats between them.
     Returns: (last_tag, commit_log, diff_stat)
     """
     last_tag = ""
@@ -98,7 +98,7 @@ def get_git_context(version: str) -> tuple[str, str, str]:
         except Exception:
             commit_log = ""
 
-    # 2. Dosya Diff İstatistikleri
+    # 2. File Diff Stats
     try:
         diff_stat = subprocess.check_output(
             ["git", "diff", "--stat", rev_range],
@@ -169,21 +169,15 @@ OFFICIAL REPOSITORY RELEASE TEMPLATE:
 ============================================================
 {gh_template}
 
-Strict Rules for GitHub Notes:
-1. English Section First:
-   - Header format: "## 📦 Version {version} – <Concise, Impactful Title Highlighting Key Additions>"
-   - "### 🚀 Changes":
-     - Group into bold topic categories (e.g., "**Feature or System Name:**").
-     - Include detailed sub-bullets explaining the technical architecture, key classes/files, and user impact.
-     - DO NOT invent generic filler (such as "minor UI glitches" or "routine maintenance") if specific features or workflows were added in the commits!
-   - "### 🐛 Bug Fixes": Specific bug fixes with brief cause and resolution. If none, write "* None."
-   - "### ⚠️ Breaking Changes (if any)": If none, write "* None."
-2. Separator line: "---"
-3. Turkish Section Second:
-   - Header format: "## 📦 Sürüm {version} – <Türkçe Açıklayıcı Başlık>"
-   - "### 🚀 Değişiklikler": Match the English section bullet-for-bullet in rich, fluent, natural Turkish.
-   - "### 🐛 Hata Düzeltmeleri": Açıklayıcı hata düzeltmeleri listesi. Yoksa "* Yok."
-   - "### ⚠️ Kırıcı Değişiklikler (varsa)": Yoksa "* Yok."
+Strict Rules for GitHub Notes (English ONLY):
+1. Write the entire release notes strictly in English. Do NOT include any Turkish section or bilingual output.
+2. Header format: "## 📦 Version {version} – <Concise, Impactful Title Highlighting Key Additions>"
+3. "### 🚀 Changes":
+   - Group into bold topic categories (e.g., "**Feature or System Name:**").
+   - Include detailed sub-bullets explaining the technical architecture, key classes/files, and user impact.
+   - DO NOT invent generic filler (such as "minor UI glitches" or "routine maintenance") if specific features or workflows were added in the commits!
+4. "### 🐛 Bug Fixes": Specific bug fixes with brief cause and resolution. If none, write "* None."
+5. "### ⚠️ Breaking Changes (if any)": If none, write "* None."
 
 ============================================================
 RESPONSE FORMAT:
@@ -230,10 +224,10 @@ Respond ONLY with a valid JSON object with exactly one key:
 def generate_with_agy(version: str) -> str:
     print(f"[*] Calling Antigravity CLI (agy) to generate release notes for v{version}...")
     agy_prompt = (
-        f"DiscordStorage projesinin v{version} surumu icin surum notlarini olustur. "
-        "1. Git commit loglarini ve son degisiklikleri incele. "
-        f"2. .github/RELEASE_TEMPLATE.md sablonuna birebir uyarak 'RELEASE_{version}.md' dosyasini olustur. "
-        "Dosyayi dogrudan proje kok dizininde olustur."
+        f"Generate English-only release notes for DiscordStorage v{version}. "
+        "1. Inspect the git commit log and recent changes. "
+        f"2. Follow .github/RELEASE_TEMPLATE.md strictly and write 'RELEASE_{version}.md' in English only. "
+        "Create the file directly in the repository root."
     )
 
     cmd = ["agy", "-p", agy_prompt, "--add-dir", str(PROJECT_ROOT), "--dangerously-skip-permissions"]
