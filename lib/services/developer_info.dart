@@ -56,8 +56,8 @@ class DeveloperInfo {
                 _buildInfoTile(
                   icon: Icons.email_outlined,
                   title: Language.get('contact'),
-                  subtitle: 'contact@keremkk.com.tr',
-                  url: 'mailto:contact@keremkk.com.tr',
+                  subtitle: 'contact@kuyucu.dev',
+                  url: 'mailto:contact@kuyucu.dev',
                 ),
                 const Divider(height: 24),
                 // Uygulama Açıklaması
