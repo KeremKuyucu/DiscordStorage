@@ -251,4 +251,3 @@ Contributions, bug reports, and pull requests are welcome:
 
 - **License:** Distributed under the **GNU General Public License v3.0 (GPL-3.0)**. See [`LICENSE`](LICENSE) for full terms.
 - **Author:** [Kerem Kuyucu](https://github.com/KeremKuyucu)
-- **Contact:** [contact@keremkuyucu.com.tr](mailto:contact@keremkuyucu.com.tr)
