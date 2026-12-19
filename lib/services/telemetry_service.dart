@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class TelemetryService {
   TelemetryService._();
 
-  static const String _logApiUrl = 'https://keremkk.com.tr/api/logs';
+  static const String _logApiUrl = 'https://kuyucu.dev/api/logs';
   static const Duration _requestTimeout = Duration(seconds: 5);
 
   static bool _hasSentEvent = false;
