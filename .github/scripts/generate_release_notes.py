@@ -150,7 +150,13 @@ def generate_with_gemini(
 ) -> str:
     print(f"[*] Requesting release notes from Gemini API for v{version}...")
 
-    prompt = f"""You are a principal release manager and technical copywriter for "DiscordStorage" (a free, unlimited cloud storage Windows desktop application powered by Flutter and Discord, featuring file chunking, local encryption, notification integration, and Windows desktop shell support).
+    prompt = f"""You are a principal release manager and technical copywriter for "DiscordStorage", an open-source Flutter app for Windows and Android that stores files on the user's own Discord server.
+
+Facts about the app (background only; do not list them as changes):
+- Files are uploaded with the user's bot token to one shared channel. Files over about 20 MB are split into parts and verified with SHA-256 after downloading.
+- Only the bot token is encrypted on the device (Windows DPAPI, Android Keystore). Files on Discord are NOT encrypted; never write that they are.
+- Several devices can use the same bot; their folder changes are merged. v0.5.0-beta and earlier overwrite the list instead.
+- Share links open in the app and last about 24 hours.
 
 Generate a comprehensive, accurate, and professional GitHub Release Notes document for version {version}.
 
@@ -175,6 +181,8 @@ Strict Rules for GitHub Notes (English ONLY):
 3. "### 🚀 Changes":
    - Group into bold topic categories (e.g., "**Feature or System Name:**").
    - Include detailed sub-bullets explaining the technical architecture, key classes/files, and user impact.
+   - Say whether a change affects only Windows or only Android when the commits show it.
+   - DO NOT describe anything the commits do not show.
    - DO NOT invent generic filler (such as "minor UI glitches" or "routine maintenance") if specific features or workflows were added in the commits!
 4. "### 🐛 Bug Fixes": Specific bug fixes with brief cause and resolution. If none, write "* None."
 5. "### ⚠️ Breaking Changes (if any)": If none, write "* None."
@@ -296,7 +304,7 @@ def main():
     print("\n=== Next Steps ===")
     print(f"1. Review {gh_file.name}")
     print("2. Commit and push:")
-    print(f"   git add {gh_file.name}")
+    print(f"   git add -f {gh_file.name}")
     print(f"   git commit -m \"docs: add release notes for v{version}\"")
     print(f"   git push origin main")
     print(f"   git tag v{version}")
