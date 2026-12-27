@@ -1,7 +1,7 @@
 name: discord_storage
 description: "Free, unlimited cloud storage"
 publish_to: 'none'
-version: 0.5.0-beta
+version: 0.6.0-beta
 
 environment:
   sdk: ^3.7.2

@@ -17,7 +17,7 @@
     #expr FileClose(FileHandle)
   #endif
   #if AppVersion == ""
-    #define AppVersion "0.5.0-beta"
+    #define AppVersion "0.6.0-beta"
   #endif
 #endif
 #define AppPublisher "Kerem Kuyucu"
