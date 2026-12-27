@@ -33,6 +33,18 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="discordstorage" />
             </intent-filter>
+            <!-- Paylaşım linkleri. Android, sitedeki /.well-known/assetlinks.json dosyasını
+                 doğrularsa tarayıcıya sormadan burada açar. Discord kimlikleri 2030'a
+                 kadar 1, sonra 2 ile başlar; sitenin diğer sayfaları tarayıcıda kalır. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="discordstorage-share.vercel.app" />
+                <data android:pathPrefix="/1" />
+                <data android:pathPrefix="/2" />
+            </intent-filter>
         </activity>
         <meta-data
             android:name="flutterEmbedding"

@@ -7,7 +7,7 @@
 
 ### 🚀 New
 
-* **Android is back.** Upload, download, preview and organize files on your phone. Requires Android 10 or newer. Choose the `universal` APK if you are not sure which one fits.
+* **Android is back.** Upload, download, preview and organize files on your phone. Requires Android 10 or newer. Choose the `universal` APK if you are not sure which one fits. `discordstorage://` share links open the app, as on Windows.
 * **Several devices, one file list.** Changes made on your PC and phone at the same time, or while offline, are merged instead of overwriting each other.
 * **New design.** A redesigned interface in light and dark themes, search across all folders, and a new logo.
 * **Setup with only a bot token.** The app finds its channels on your server or creates them. You can switch servers in Settings.
