@@ -134,7 +134,7 @@ Choosing **Share** on any file resolves fresh CDN URLs for all parts, packs them
 During Windows startup (`ProtocolService.registerWindowsProtocol`) and installation via Inno Setup, DiscordStorage registers `discordstorage://` under `HKCU\Software\Classes\discordstorage`—**no Administrator privileges required**. On Android the app's manifest declares the link.
 
 You can open shared files in any of four ways:
-- **Web Portal:** Open `https://discordstorage-share.vercel.app/<ID>` and launch the desktop prompt.
+- **Web Portal:** Open `https://discordstorage-share.vercel.app/<ID>` and start the download in the app. On Android the link opens the app directly.
 - **Protocol URI:** `discordstorage://<ID>`
 - **Command Line:** `discordstorage.exe <ID>`
 - **In-App Download:** Click the top-bar **Download** icon and paste any 17–20 digit ID.
@@ -147,6 +147,9 @@ You can open shared files in any of four ways:
 
 1. Download `DiscordStorage_0.6.4-beta_Installer.exe` from [GitHub Releases](https://github.com/KeremKuyucu/DiscordStorage/releases).
 2. Run the installer (per-user install, no elevation needed). It installs into `%APPDATA%\DiscordStorage`, optionally creates Desktop/Quick Launch shortcuts, and registers the `discordstorage://` protocol handler.
+
+> [!NOTE]
+> Windows may show **Windows protected your PC**, because the installer is signed with the author's own certificate, which Windows does not know. If you downloaded it from the releases page above, click **More info**, then **Run anyway**.
 
 ### Install on Android
 
@@ -227,7 +230,7 @@ Logs are written asynchronously as structured JSON Lines to:
 %APPDATA%\DiscordStorage\logs\app_logs.jsonl
 ```
 
-When `app_logs.jsonl` exceeds 10 MB, it automatically rotates to `app_logs.jsonl.backup`. You can inspect logs directly inside the app via **Settings -> View Logs**, which provides:
+When `app_logs.jsonl` exceeds 10 MB, it automatically rotates to `app_logs.jsonl.backup`. You can inspect logs directly inside the app on the **Logs** page, which provides:
 
 - Live auto-refresh stream (every 3 seconds)
 - Compact terminal view and expanded card view
