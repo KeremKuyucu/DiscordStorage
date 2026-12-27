@@ -31,6 +31,12 @@ class FakeDiscord {
   /// Bir sonraki dosya ağacı yedeği kaydedilmeden hemen önce bir kez çalışır.
   void Function()? beforeBackup;
 
+  /// Okunması 403 ile reddedilen mesajlar.
+  final Set<String> unreadable = {};
+
+  /// Paylaşım sitesine gönderilen link listeleri.
+  final List<String> shared = [];
+
   /// Doğruysa hiçbir isteğe yanıt verilmez.
   bool offline = false;
 
@@ -153,6 +159,10 @@ class FakeDiscord {
           ? http.Response('', 404)
           : http.Response.bytes(message.file!, 200);
     }
+    if (url.host == 'discordstorage-share.vercel.app') {
+      shared.add(utf8.decode(_parseMultipart(request).$2));
+      return _json(200, {'fileId': '${9000 + shared.length}'});
+    }
     if (request.headers['Authorization'] != 'Bot $token') {
       return _json(401, {'message': '401: Unauthorized'});
     }
@@ -226,6 +236,7 @@ class FakeDiscord {
         final list = messages[channelId] ?? [];
         final message = list.where((m) => m.id == messageId).firstOrNull;
         if (message == null) return notFound;
+        if (method == 'GET' && unreadable.contains(messageId)) return _json(403, {});
         if (method == 'DELETE') {
           list.remove(message);
           return http.Response('', 204);
@@ -252,7 +263,7 @@ class FakeDiscord {
       final header = section.substring(0, split);
       final body = latin1.encode(section.substring(split + 4, section.length - 2));
       if (header.contains('name="content"')) content = utf8.decode(body);
-      if (header.contains('name="files[0]"')) file = body;
+      if (header.contains('name="files[0]"') || header.contains('name="file"')) file = body;
     }
     return (content, file);
   }

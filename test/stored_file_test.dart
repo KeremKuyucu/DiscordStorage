@@ -9,6 +9,7 @@ import 'package:discord_storage/services/discord_client.dart';
 import 'package:discord_storage/services/discord_service.dart';
 import 'package:discord_storage/services/file_merger.dart';
 import 'package:discord_storage/services/file_spliter.dart';
+import 'package:discord_storage/services/link_generator.dart';
 import 'package:discord_storage/services/logger_service.dart';
 import 'package:discord_storage/services/path_service.dart';
 import 'package:discord_storage/services/storage_channels.dart';
@@ -124,6 +125,41 @@ void main() {
     await discord.run(() => service.delete(old));
     expect(discord.channels.containsKey(old['id']), isFalse);
     expect(discord.channels, hasLength(count - 1));
+  });
+
+  test('paylaşım bütün parçaların linkini içerir', () async {
+    final file = await upload('a.txt', 'birinci dosyanın içeriği');
+    final url = await discord.run(
+      () => service.withManifest(
+        file,
+        (manifest) => LinkGenerator().generateShareLinkFromFile(manifest.path),
+      ),
+    );
+    expect(url, 'https://discordstorage-share.vercel.app/9001');
+    final lines = const LineSplitter().convert(discord.shared.single);
+    expect(lines.take(2), ['3', 'a.txt']);
+    final parts = lines.skip(3).map(jsonDecode).toList();
+    expect(parts.map((part) => part['partNo']), [1, 2, 3]);
+    expect(parts.map((part) => part['partUrl']), everyElement(startsWith('https://cdn.test/')));
+  });
+
+  test('bir parçanın linki alınamazsa paylaşım oluşmaz', () async {
+    final file = await upload('a.txt', 'birinci dosyanın içeriği');
+    final channel = discord.channelIds(StorageChannels.uploadName).single;
+    final part = discord.messages[channel]!.firstWhere((m) => m.content == 'File Part: 2');
+    Future<String?> share() => discord.run(
+      () => service.withManifest(
+        file,
+        (manifest) => LinkGenerator().generateShareLinkFromFile(manifest.path),
+      ),
+    );
+
+    discord.unreadable.add(part.id);
+    expect(await share(), isNull);
+    expect(discord.shared, isEmpty);
+
+    discord.unreadable.clear();
+    expect(await share(), isNotNull);
   });
 
   test('dosyalar ağaç olmadan yeni adlarıyla bulunur', () async {

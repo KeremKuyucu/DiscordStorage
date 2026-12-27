@@ -166,6 +166,35 @@ void main() {
     });
   });
 
+  testWidgets('yeniden denenen paylaşımın linki gösterilir', (tester) async {
+    PackageInfo.setMockInitialValues(
+      appName: '', packageName: '', version: '0', buildNumber: '', buildSignature: '',
+    );
+    SharedPreferences.setMockInitialValues({});
+    final discord = FakeDiscord()..connectSettings();
+    await discord.run(() async {
+      final id = discord.addLegacyFile('paylaşılan.txt', [1], 'hash');
+      discord.unreadable.add(discord.messages[id]!.first.id);
+      final tree = FileSystemService.instance..createFile([], 'paylaşılan.txt', id);
+      await tester.runAsync(tree.save);
+      await tester.pumpWidget(const DiscordStorage());
+      await settle(tester);
+
+      await tester.tap(find.text('paylaşılan.txt'), buttons: kSecondaryButton);
+      await settle(tester);
+      await tester.tap(find.text('[share]'));
+      await settle(tester);
+      expect(find.textContaining('[shareError]'), findsOneWidget);
+      expect(find.text('[shareLinkReady]'), findsNothing);
+
+      discord.unreadable.clear();
+      await tester.tap(find.text('[retry]'));
+      await settle(tester);
+      expect(find.text('[shareLinkReady]'), findsOneWidget);
+      expect(find.text('https://discordstorage-share.vercel.app/9001'), findsOneWidget);
+    });
+  });
+
   testWidgets('önizleme önbellekten açılır ve oklarla gezilir', (tester) async {
     // 1x1 saydam PNG
     final png = base64Decode(

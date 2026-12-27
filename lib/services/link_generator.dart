@@ -13,6 +13,7 @@ class LinkGenerator {
   final NotificationService notificationService = NotificationService.instance;
   final FileUploader _fileUploader = FileUploader();
 
+  /// Bir parçanın bile adresi alınamazsa null döner; eksik linkle dosya indirilemez.
   Future<String?> generateShareLinkFromFile(String filePath, {ProgressCallback? onProgress}) async {
     Logger.info('Creating share link from file...');
 
@@ -44,27 +45,25 @@ class LinkGenerator {
       buffer.writeln(fileName);
       buffer.writeln(hash);
 
-      final linkLines = lines.skip(4).toList();
+      final linkLines = lines.skip(4).where((line) => line.trim().isNotEmpty).toList();
       final totalOperations = linkLines.length;
+      if (totalOperations < totalParts) {
+        Logger.error('Error: Only $totalOperations of $totalParts parts are listed.');
+        return null;
+      }
 
       for (var i = 0; i < totalOperations; i++) {
-        try {
-          final jsonObj = jsonDecode(linkLines[i]);
-          final partNo = jsonObj['partNo'];
-          final channelId = jsonObj['channelId'];
-          final messageId = jsonObj['messageId'];
-
-          final url = await _discordService.getFileUrl(channelId, messageId);
-
-          Logger.info('[$partNo] URL: $url');
-          final partInfo = {'partNo': partNo, 'partUrl': url};
-          buffer.writeln(jsonEncode(partInfo));
-
-          onProgress?.call('creatingShareLink', done: i + 1, total: totalOperations);
-        } catch (e) {
-          Logger.error('Link parsing error: ${linkLines[i]} | Error: $e');
-          // We choose to continue on error, but can also stop or notify.
+        final jsonObj = jsonDecode(linkLines[i]);
+        final partNo = jsonObj['partNo'];
+        final url = await _discordService.getFileUrl(jsonObj['channelId'], jsonObj['messageId']);
+        if (url.isEmpty) {
+          Logger.error('Error: Could not get the link of part $partNo.');
+          return null;
         }
+
+        Logger.info('[$partNo] URL: $url');
+        buffer.writeln(jsonEncode({'partNo': partNo, 'partUrl': url}));
+        onProgress?.call('creatingShareLink', done: i + 1, total: totalOperations);
       }
 
       final linkFileContent = buffer.toString();

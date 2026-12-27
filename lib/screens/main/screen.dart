@@ -285,18 +285,19 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   Future<void> _share(FileEntry entry) async {
-    String? url;
     await _transfers.run(TransferKind.share, entry.name, (transfer) async {
-      url = await _storedFiles.withManifest(
+      final url = await _storedFiles.withManifest(
         entry.node,
         (manifest) => LinkGenerator().generateShareLinkFromFile(
           manifest.path,
           onProgress: transfer.report,
         ),
       );
-      return url == null ? Language.get('shareError') : null;
+      if (url == null) return Language.get('shareError');
+      // Burada açılır ki yeniden denenen paylaşımın linki de görünsün.
+      unawaited(_showShareLink(url));
+      return null;
     });
-    if (url != null) await _showShareLink(url!);
   }
 
   Future<void> _showShareLink(String url) async {
