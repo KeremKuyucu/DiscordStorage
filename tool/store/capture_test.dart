@@ -23,7 +23,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:discord_storage/main.dart';
 import 'package:discord_storage/screens/settings/screen.dart';
 import 'package:discord_storage/screens/settings/service.dart';
-import 'package:discord_storage/services/bottom_bar_service.dart';
 import 'package:discord_storage/services/localization_service.dart';
 
 const _langs = String.fromEnvironment('LANGS', defaultValue: 'en');
@@ -68,57 +67,61 @@ Future<void> _loadFonts() async {
   )).load();
 }
 
-/// Örnek dosya ağacı: değeri harita olanlar klasör, null olanlar dosyadır.
-Map<String, dynamic> _folder(Map<String, Object?> children) => {
+/// Örnek dosya ağacı: değeri harita olanlar klasör, sayı olanlar o boyutta (KB)
+/// bir dosyadır. Yüklenme tarihi Discord kimliğinden okunur.
+Map<String, dynamic> _folder(Map<String, Object> children) => {
   'type': 'folder',
   'children': {
-    for (final MapEntry(:key, :value) in children.entries)
+    for (final (index, MapEntry(:key, :value)) in children.entries.indexed)
       key:
-          value is Map<String, Object?>
-              ? _folder(value)
-              : {
+          value is int
+              ? {
                 'type': 'file',
-                'id': key,
+                'id': '${_idAt(DateTime(2026, 3, 2 + index * 5, 9 + index, index * 13))}',
                 'name': key,
                 'extension': key.split('.').last,
-              },
+                'size': value * 1024,
+              }
+              : _folder(value as Map<String, Object>),
   },
 };
 
-final _samples = <String, Map<String, Object?>>{
+int _idAt(DateTime date) => (date.millisecondsSinceEpoch - 1420070400000) << 22;
+
+final _samples = <String, Map<String, Object>>{
   'en': {
-    'Backups': <String, Object?>{},
-    'Photos': <String, Object?>{
-      'Family': <String, Object?>{},
-      'Summer trip': <String, Object?>{},
-      'IMG_0412.jpg': null,
-      'IMG_0413.jpg': null,
-      'IMG_0427.jpg': null,
-      'panorama.png': null,
-      'album.zip': null,
+    'Backups': <String, Object>{},
+    'Photos': <String, Object>{
+      'Family': <String, Object>{},
+      'Summer trip': <String, Object>{},
+      'IMG_0412.jpg': 4210,
+      'IMG_0413.jpg': 3876,
+      'IMG_0427.jpg': 5120,
+      'panorama.png': 18432,
+      'album.zip': 742400,
     },
-    'Projects': <String, Object?>{},
-    'presentation.pptx': null,
-    'holiday-video.mp4': null,
-    'thesis-final.pdf': null,
-    'music-archive.zip': null,
+    'Projects': <String, Object>{},
+    'presentation.pptx': 8650,
+    'holiday-video.mp4': 1531904,
+    'thesis-final.pdf': 3240,
+    'music-archive.zip': 486400,
   },
   'tr': {
-    'Yedekler': <String, Object?>{},
-    'Fotoğraflar': <String, Object?>{
-      'Aile': <String, Object?>{},
-      'Yaz tatili': <String, Object?>{},
-      'IMG_0412.jpg': null,
-      'IMG_0413.jpg': null,
-      'IMG_0427.jpg': null,
-      'panorama.png': null,
-      'album.zip': null,
+    'Yedekler': <String, Object>{},
+    'Fotoğraflar': <String, Object>{
+      'Aile': <String, Object>{},
+      'Yaz tatili': <String, Object>{},
+      'IMG_0412.jpg': 4210,
+      'IMG_0413.jpg': 3876,
+      'IMG_0427.jpg': 5120,
+      'panorama.png': 18432,
+      'album.zip': 742400,
     },
-    'Projeler': <String, Object?>{},
-    'sunum.pptx': null,
-    'tatil-videosu.mp4': null,
-    'bitirme-tezi.pdf': null,
-    'muzik-arsivi.zip': null,
+    'Projeler': <String, Object>{},
+    'sunum.pptx': 8650,
+    'tatil-videosu.mp4': 1531904,
+    'bitirme-tezi.pdf': 3240,
+    'muzik-arsivi.zip': 486400,
   },
 };
 
@@ -142,9 +145,12 @@ Future<void> _open(WidgetTester t, String lang, {required bool dark}) async {
   SettingsService.guildId = '123456789012345678';
   SettingsService.categoryId = '234567890123456789';
   SettingsService.storageChannelId = 'capture';
+  SettingsService.server.value = (
+    guild: lang == 'tr' ? 'Kişisel depo' : 'My storage',
+    category: 'DiscordStorage',
+  );
   SettingsService.languageCode = lang;
   SettingsService.isDarkMode = dark;
-  selectedIndex = 0;
   await t.pumpWidget(const SizedBox());
   await t.pumpWidget(
     RepaintBoundary(key: _root, child: DiscordStorage(key: UniqueKey())),
@@ -230,7 +236,7 @@ void main() {
         await _shoot(t, lang, 'folder$suffix');
 
         await _open(t, lang, dark: dark);
-        await t.tap(find.byIcon(Icons.settings));
+        await t.tap(find.byIcon(Icons.settings_outlined));
         await _settle(t);
         expect(find.byType(SettingsPage), findsOneWidget);
         await _shoot(t, lang, 'settings$suffix');

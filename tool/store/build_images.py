@@ -19,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 STORE = ROOT / "build/store"
@@ -61,24 +61,11 @@ def window(lang, name, x, y, w, rot=0, dark=True):
         f'style="left:0;top:{BAR * s}px;width:{w}px"></div>')
 
 
-def logo(x, y, w):
-    """assets/logo.png içindeki simge; yazısı kesilir, koyu zemini saydamlaşır."""
-    im = Image.open(LOGO).convert("RGB")
-    bg = im.getpixel((300, 300))
-    im = im.crop((490, 610, 1520, 1160))
-    lift = [ImageChops.subtract(c, Image.new("L", im.size, v)) for c, v in zip(im.split(), bg)]
-    alpha = ImageChops.lighter(ImageChops.lighter(*lift[:2]), lift[2])
-    im.putalpha(alpha.point(lambda v: max(0, min(255, (v - 8) * 4))))
-    out = STORE / "logo.png"
-    im.save(out)
-    return f'<img src="{uri(out)}" style="left:{x}px;top:{y}px;width:{w}px">'
-
-
 def site(lang):
     """Yatay tanıtım resmi. Site kenarları kırptığı için içerik x=230-1690 arasındadır."""
     return (
         '<div style="inset:0;background:radial-gradient(circle at 25% 42%,#3B45D6,#1B2270 45%,#080E24 85%)"></div>'
-        + logo(240, 345, 480)
+        + f'<img src="{uri(LOGO)}" style="left:355px;top:350px;width:250px">'
         + '<h1 style="left:180px;top:650px;width:600px">DiscordStorage</h1>'
         + window(lang, "settings", 800, 130, 620, -6)
         + window(lang, "folder_light", 1080, 120, 590, 6, dark=False)
