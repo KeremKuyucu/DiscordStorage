@@ -128,7 +128,7 @@ DiscordStorage combines a lightweight manifest proxy with a `discordstorage://` 
 Choosing **Share** on any file resolves fresh CDN URLs for all parts, packs them with the filename, part count, and SHA-256 hash into `<fileName>.links.txt`, and uploads that manifest to `https://discordstorage-share.vercel.app/api/upload`. No binary file chunks are hosted on the share portal itself—only the manifest metadata.
 
 > [!IMPORTANT]
-> Because Discord CDN attachment URLs embedded in share manifests expire periodically, generated web share links are temporary (typically valid for a few days).
+> Because Discord CDN attachment URLs embedded in share manifests expire periodically, generated web share links are temporary (valid for about 24 hours).
 
 ### Custom Protocol (`discordstorage://`)
 During Windows startup (`ProtocolService.registerWindowsProtocol`) and installation via Inno Setup, DiscordStorage registers `discordstorage://` under `HKCU\Software\Classes\discordstorage`—**no Administrator privileges required**. On Android the app's manifest declares the link.

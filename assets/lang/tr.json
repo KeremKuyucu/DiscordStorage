@@ -119,7 +119,7 @@
   "sharedFileDownload": "Paylaşılan dosyayı indir",
   "sharedFileConfirm": "Bu dosya İndirilenler klasörünüze indirilsin mi?",
   "shareLinkReady": "Paylaşım linki hazır",
-  "shareLinkExpires": "Link birkaç gün sonra geçersiz olur.",
+  "shareLinkExpires": "Link yaklaşık 24 saat sonra geçersiz olur.",
   "transferWaiting": "Sırada",
   "transferDone": "Tamamlandı",
   "transferFailed": "İşlem tamamlanamadı. Tekrar deneyin.",

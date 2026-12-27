@@ -117,7 +117,7 @@
   "sharedFileDownload": "Download shared file",
   "sharedFileConfirm": "Download this file to your Downloads folder?",
   "shareLinkReady": "Share link is ready",
-  "shareLinkExpires": "The link expires after a few days.",
+  "shareLinkExpires": "The link expires after about 24 hours.",
   "transferWaiting": "Waiting",
   "transferDone": "Done",
   "transferFailed": "Could not be completed. Try again.",
