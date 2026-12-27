@@ -1,82 +1,110 @@
-import 'package:discord_storage/services/localization_service.dart';
+import 'package:discord_storage/services/backup_channel.dart';
+import 'package:discord_storage/services/discord_client.dart';
+import 'package:discord_storage/services/file_system_service.dart';
+import 'package:discord_storage/services/logger_service.dart';
 import 'package:discord_storage/services/secure_storage_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/material.dart';
-import 'package:discord_storage/services/discord_service.dart';
+import 'package:discord_storage/services/storage_channels.dart';
 
 class SettingsService {
-  static String channelId = '';
-  static String messageId = '';
-  static String createdWebhook = '';
-
   static String token = '';
   static String guildId = '';
   static String categoryId = '';
   static String storageChannelId = '';
+
+  /// Bağlı sunucunun ve kategorinin adları; henüz bilinmiyorsa boş.
+  static final server = ValueNotifier((guild: '', category: ''));
+
+  static bool get isConnected => token.isNotEmpty && storageChannelId.isNotEmpty;
 
   static String languageCode = 'en';
   static bool isDarkMode = false;
 
   static const List<String> languageCodes = ['en', 'tr'];
 
-  static final DiscordService _discordService = DiscordService();
-
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
 
     final rawToken = prefs.getString('bot_token') ?? '';
-    token = SecureStorageService.decrypt(rawToken);
-    // Eski düz metin token varsa otomatik olarak DPAPI ile şifrele
-    if (rawToken.isNotEmpty && !rawToken.startsWith('dpapi:')) {
-      await prefs.setString('bot_token', SecureStorageService.encrypt(token));
+    token = await SecureStorageService.decrypt(rawToken);
+    // Eski düz metin token varsa otomatik olarak şifrele
+    if (rawToken.isNotEmpty && !SecureStorageService.isEncrypted(rawToken)) {
+      await prefs.setString('bot_token', await SecureStorageService.encrypt(token));
     }
 
     guildId = prefs.getString('guild_id') ?? '';
     categoryId = prefs.getString('category_id') ?? '';
     storageChannelId = prefs.getString('storage_channel') ?? '';
+    server.value = (
+      guild: prefs.getString('guild_name') ?? '',
+      category: prefs.getString('category_name') ?? '',
+    );
     isDarkMode = prefs.getBool('is_dark_mode') ?? false;
     languageCode = prefs.getString('language_code') ?? 'en';
     if (storageChannelId.isEmpty && token.isNotEmpty && guildId.isNotEmpty) {
-      String? tempChannel = await _discordService.getOrCreateMainStorageChannel();
-      if (tempChannel.isNotEmpty) {
-        await prefs.setString('storage_channel', tempChannel);
-        storageChannelId = tempChannel;
+      try {
+        storageChannelId = await StorageChannels().ensure(
+          StorageChannels.backupName,
+          guildId,
+          categoryId,
+        );
+        await prefs.setString('storage_channel', storageChannelId);
+      } on DiscordException catch (e) {
+        Logger.error('Backup channel is not available: $e');
       }
     }
   }
 
-  static Future<bool> saveSettings({
-    required String newToken,
-    required String newGuildId,
-    required String newCategoryId,
-    required BuildContext context,
-  }) async {
-    final isValid = await _discordService.checkAndSaveToken(newToken);
+  /// Seçilen sunucuda eksik kanalları oluşturur ve bağlantıyı kaydeder. Başka bir
+  /// yere geçiliyorsa dosya ağacı da oradaki yedekle değişir.
+  /// Başarısız olursa [DiscordException] fırlatır; eski ayarlar değişmez.
+  static Future<void> connect(String newToken, StorageLocation location) async {
+    final client = DiscordClient(token: newToken);
+    final channels = await StorageChannels(client).prepare(location);
 
-    if (!isValid) {
-      if (!context.mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(Language.get('tokenInvalid'))),
-      );
-      return false;
+    if (channels.backupChannelId != storageChannelId) {
+      final backup = await BackupChannel(
+        client,
+        channels.backupChannelId,
+      ).pull(SyncedTree.empty(channels.backupChannelId));
+      if (backup.messageIds.isNotEmpty || storageChannelId.isNotEmpty) {
+        await FileSystemService.instance.replace(backup);
+      }
     }
 
     token = newToken;
-    guildId = newGuildId;
-    categoryId = newCategoryId;
+    guildId = location.guildId;
+    categoryId = channels.categoryId;
+    storageChannelId = channels.backupChannelId;
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('bot_token', SecureStorageService.encrypt(token));
+    await prefs.setString('bot_token', await SecureStorageService.encrypt(token));
     await prefs.setString('guild_id', guildId);
     await prefs.setString('category_id', categoryId);
+    await prefs.setString('storage_channel', storageChannelId);
+    await _saveServer((
+      guild: location.guildName,
+      category:
+          location.isSetUp ? location.categoryName ?? '' : StorageChannels.newCategoryName,
+    ));
+  }
 
-    if (!context.mounted) return false;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(Language.get('tokenValid'))),
-    );
+  /// Bağlı sunucunun adını Discord'dan günceller; ulaşılamazsa kayıtlı ad kalır.
+  static Future<void> refreshServer() async {
+    if (!isConnected) return;
+    try {
+      await _saveServer(await StorageChannels().names(guildId, categoryId));
+    } on DiscordException catch (e) {
+      Logger.warning('Server name could not be read: $e');
+    }
+  }
 
-    await load();
-    return true;
+  static Future<void> _saveServer(({String guild, String category}) names) async {
+    server.value = names;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('guild_name', names.guild);
+    await prefs.setString('category_name', names.category);
   }
 
   static Future<void> saveTheme(bool value) async {

@@ -42,7 +42,7 @@ class UpdateChecker {
           Logger.info('Remote version: $remoteVersion');
 
           String updateNotes = latestRelease['body'] ?? 'No release notes available';
-          String releasePageUrl = 'https://github.com/$repoOwner/$repoName/releases/latest';
+          String releasePageUrl = latestRelease['html_url'];
 
           if (remoteVersion != localVersion) {
             Logger.info('New version found: $remoteVersion');

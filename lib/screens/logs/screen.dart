@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:discord_storage/screens/shell.dart';
 import 'package:discord_storage/services/logger_service.dart';
 import 'package:discord_storage/services/localization_service.dart';
 
@@ -424,6 +425,8 @@ class _LogsPageState extends State<LogsPage> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    final phone = MediaQuery.sizeOf(context).width < AppShell.phoneWidth;
+
     final bgColor = isDark ? const Color(0xFF0B0F19) : const Color(0xFFF8FAFC);
     final surfaceColor = isDark ? const Color(0xFF131B2E) : Colors.white;
     final borderColor = isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
@@ -438,14 +441,19 @@ class _LogsPageState extends State<LogsPage> with SingleTickerProviderStateMixin
       appBar: AppBar(
         title: Row(
           children: [
-            Icon(Icons.terminal_rounded, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(width: 10),
-            Text(
-              Language.get('logs'),
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            if (!phone) ...[
+              Icon(Icons.terminal_rounded, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 10),
+            ],
+            Flexible(
+              child: Text(
+                Language.get('logs'),
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+              ),
             ),
-            const SizedBox(width: 10),
-            Container(
+            if (!phone) const SizedBox(width: 10),
+            if (!phone) Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
@@ -516,27 +524,29 @@ class _LogsPageState extends State<LogsPage> with SingleTickerProviderStateMixin
               }
             },
             itemBuilder: (ctx) => [
-              const PopupMenuItem(
-                value: 'notepad',
-                child: Row(
-                  children: [
-                    Icon(Icons.edit_note_rounded, size: 18),
-                    SizedBox(width: 8),
-                    Text('Not Defterinde Aç (.jsonl)'),
-                  ],
+              if (Platform.isWindows) ...const [
+                PopupMenuItem(
+                  value: 'notepad',
+                  child: Row(
+                    children: [
+                      Icon(Icons.edit_note_rounded, size: 18),
+                      SizedBox(width: 8),
+                      Text('Not Defterinde Aç (.jsonl)'),
+                    ],
+                  ),
                 ),
-              ),
-              const PopupMenuItem(
-                value: 'explorer',
-                child: Row(
-                  children: [
-                    Icon(Icons.folder_open_rounded, size: 18),
-                    SizedBox(width: 8),
-                    Text('Dosya Konumunu Göster'),
-                  ],
+                PopupMenuItem(
+                  value: 'explorer',
+                  child: Row(
+                    children: [
+                      Icon(Icons.folder_open_rounded, size: 18),
+                      SizedBox(width: 8),
+                      Text('Dosya Konumunu Göster'),
+                    ],
+                  ),
                 ),
-              ),
-              const PopupMenuDivider(),
+                PopupMenuDivider(),
+              ],
               const PopupMenuItem(
                 value: 'clear',
                 child: Row(
@@ -795,7 +805,7 @@ class _LogsPageState extends State<LogsPage> with SingleTickerProviderStateMixin
                     const SizedBox(width: 10),
                     // Level badge
                     Container(
-                      width: 54,
+                      width: 64,
                       alignment: Alignment.center,
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
                       decoration: BoxDecoration(

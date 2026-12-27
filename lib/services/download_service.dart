@@ -63,7 +63,7 @@ class FileDownloader {
               .toList();
 
       final directory = await pathHelper.getDownloadsDirectoryPath();
-      final filePath = '$directory/$messageId.txt';
+      final filePath = '$directory/${PathHelper.safeFileName(messageId)}.txt';
 
       final file = File(filePath);
       await file.writeAsString(lines.join('\n'));

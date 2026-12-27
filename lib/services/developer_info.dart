@@ -2,127 +2,177 @@ import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:discord_storage/services/localization_service.dart';
+import 'package:discord_storage/services/logger_service.dart';
+import 'package:discord_storage/widgets/app_logo.dart';
 
-class DeveloperInfo {
+/// "Hakkında" penceresi.
+class DeveloperInfo extends StatelessWidget {
+  final String version;
+  const DeveloperInfo._(this.version);
+
   static Future<void> show(BuildContext context) async {
-    final PackageInfo packageInfo = await PackageInfo.fromPlatform();
-    final String localVersion = packageInfo.version;
-
+    final packageInfo = await PackageInfo.fromPlatform();
     if (!context.mounted) return;
-    showDialog(
+    await showDialog<void>(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          // Başlıkta uygulama ikonunu kullanmak şık durur.
-          title: Row(
+      builder: (context) => DeveloperInfo._(packageInfo.version),
+    );
+  }
+
+  Future<void> _open(String url) async {
+    try {
+      if (await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) return;
+      Logger.warning('Could not open $url');
+    } catch (e) {
+      Logger.warning('Could not open $url: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant);
+    return Dialog(
+      child: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          // Satırların kendi iç boşluğu 12; yazılar başlıkla hizalı durur.
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.info_outline, color: Colors.purple),
-              SizedBox(width: 10),
-              Text(Language.get('about')),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: ListBody(
-              children: <Widget>[
-                // Uygulama Adı
-                const Center(
-                  child: Text(
-                    'DiscordStorage',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.purple,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(12, 12, 14, 0),
+                    child: AppLogo(size: 48),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'DiscordStorage',
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 2),
+                          SelectableText('${Language.get('version')} $version', style: muted),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(height: 8),
-                Center(
-                  child: Text('${Language.get('version')}: $localVersion'),
-                ),
-                const Divider(height: 24),
-                // Bilgi Satırları
-                _buildInfoTile(
-                  icon: Icons.person_outline,
-                  title: Language.get('developer'),
-                  subtitle: 'Kerem Kuyucu',
-                  url: 'https://github.com/keremkuyucu',
-                ),
-                _buildInfoTile(
-                  icon: Icons.code,
-                  title: Language.get('sourcecode'),
-                  subtitle: 'github.com/keremkuyucu/DiscordStorage',
-                  url: 'https://github.com/keremkuyucu/DiscordStorage',
-                ),
-                _buildInfoTile(
-                  icon: Icons.email_outlined,
-                  title: Language.get('contact'),
-                  subtitle: 'contact@kuyucu.dev',
-                  url: 'mailto:contact@kuyucu.dev',
-                ),
-                const Divider(height: 24),
-                // Uygulama Açıklaması
-                Text(
-                  Language.get('appDescription'),
-                  style: const TextStyle(fontSize: 14),
-                ),
-                const SizedBox(height: 20),
-                // "Made with" kısmı
-                const Center(
-                  child: Text(
-                    'Made with ❤️ in Türkiye',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    tooltip: Language.get('close'),
+                    onPressed: () => Navigator.pop(context),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
+                child: Text(Language.get('appDescription')),
+              ),
+              _AboutRow(
+                icon: Icons.person_outline,
+                label: Language.get('developer'),
+                value: 'Kerem Kuyucu',
+                onTap: () => _open('https://github.com/keremkuyucu'),
+              ),
+              _AboutRow(
+                icon: Icons.code,
+                label: Language.get('sourcecode'),
+                value: 'github.com/keremkuyucu/DiscordStorage',
+                onTap: () => _open('https://github.com/keremkuyucu/DiscordStorage'),
+              ),
+              _AboutRow(
+                icon: Icons.mail_outline,
+                label: Language.get('contact'),
+                value: 'contact@kuyucu.dev',
+                onTap: () => _open('mailto:contact@kuyucu.dev'),
+              ),
+              _AboutRow(
+                icon: Icons.description_outlined,
+                label: Language.get('licenses'),
+                value: Language.get('licensesBody'),
+                external: false,
+                onTap:
+                    () => showLicensePage(
+                      context: context,
+                      applicationName: 'DiscordStorage',
+                      applicationVersion: version,
+                      applicationIcon: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: AppLogo(size: 48),
+                      ),
+                    ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+                child: Text('Made with ❤️ in Türkiye', style: muted),
+              ),
+            ],
           ),
-          actions: <Widget>[
-            // Lisansları Görüntüle Butonu
-            TextButton(
-              child: Text(Language.get('licenses')),
-              onPressed: () {
-                showLicensePage(
-                  context: context,
-                  applicationName: 'DiscordStorage',
-                  applicationVersion: localVersion,
-                );
-              },
-            ),
-            // Kapat Butonu
-            TextButton(
-              child: Text(Language.get('close')),
-              onPressed: () {
-                Navigator.of(context).pop();
-              },
-            ),
-          ],
-        );
-      },
+        ),
+      ),
     );
   }
+}
 
-  /// Dialog içindeki tıklanabilir bilgi satırlarını oluşturan yardımcı (private) metot.
-  static Widget _buildInfoTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    String? url,
-  }) {
-    return ListTile(
-      leading: Icon(icon, color: Colors.purple.shade200),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text(subtitle, style: TextStyle(color: Colors.grey.shade600)),
-      onTap: url != null ? () => _launchURL(url) : null,
-      trailing: url != null ? const Icon(Icons.open_in_new, size: 18) : null,
-      contentPadding: EdgeInsets.zero, // Daha kompakt bir görünüm için
+class _AboutRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+
+  /// Tarayıcıda veya e-posta uygulamasında açılır.
+  final bool external;
+  final VoidCallback onTap;
+
+  const _AboutRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.external = true,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: muted),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 1),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Icon(external ? Icons.open_in_new : Icons.chevron_right, size: 17, color: muted),
+            ],
+          ),
+        ),
+      ),
     );
-  }
-
-  /// Verilen URL'i cihazın varsayılan uygulamasında açan yardımcı (private) metot.
-  static Future<void> _launchURL(String urlString) async {
-    final Uri url = Uri.parse(urlString);
-    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
-      debugPrint('Could not launch $urlString');
-    }
   }
 }

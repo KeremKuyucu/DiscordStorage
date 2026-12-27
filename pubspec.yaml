@@ -12,7 +12,6 @@ dependencies:
 
   # Core UI and Icons
   cupertino_icons: ^1.0.8
-  salomon_bottom_bar: ^3.3.2
   theme_mode_builder: ^2.0.0
 
   # Networking & HTTP

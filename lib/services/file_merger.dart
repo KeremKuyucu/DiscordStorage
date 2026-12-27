@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
+import 'package:discord_storage/services/android_platform.dart';
 import 'package:discord_storage/services/download_service.dart';
 import 'package:discord_storage/services/file_hash_service.dart';
 import 'package:discord_storage/services/notification_service.dart';
@@ -7,6 +8,7 @@ import 'package:discord_storage/services/discord_service.dart';
 import 'package:discord_storage/services/path_service.dart';
 import 'package:discord_storage/services/logger_service.dart';
 import 'package:discord_storage/services/localization_service.dart';
+import 'package:discord_storage/services/transfers.dart';
 
 // Link sınıfını URL'i de içerecek şekilde güncelleyelim.
 class RichLink {
@@ -17,43 +19,52 @@ class RichLink {
 }
 
 class FileMerger {
-  int partSize = 10475274;
   FileDownloader downloader = FileDownloader();
   final NotificationService notificationService = NotificationService.instance;
   final FileDownloader fileDownloader = FileDownloader();
   final DiscordService discordService = DiscordService();
   final FileHash fileHash = FileHash();
-  final PathHelper pathHelper = PathHelper();
+  final PathHelper pathHelper;
 
-  FileMerger();
+  FileMerger({PathHelper? pathHelper}) : pathHelper = pathHelper ?? PathHelper();
 
-  Future<void> mergeFiles(String filePath, bool sharedFile) async {
+  /// Parçaları indirip birleştirir ve oluşan dosyanın yolunu döndürür. Dosya
+  /// eksiksiz inmediyse veya SHA-256 değeri tutmuyorsa null döner.
+  ///
+  /// [saveAs] verilmezse dosya ilk yüklendiği adla, [directory] verilmezse
+  /// İndirilenler klasörüne kaydedilir. [notify] sonucu Windows bildirimiyle gösterir.
+  Future<String?> mergeFiles(
+    String filePath,
+    bool sharedFile, {
+    String? saveAs,
+    String? directory,
+    bool notify = true,
+    ProgressCallback? onProgress,
+  }) async {
     Logger.info('mergeFiles process started');
 
-    // --- YENİ EKLENENLER: ID ve Kronometre ---
-    final int notificationId = 100;
     final Stopwatch stopwatch = Stopwatch();
 
     // ... dosya okuma ve temel kontroller ...
     final file = File(filePath);
     if (!await file.exists()) {
-      /*...*/
-      return;
+      Logger.error('Link file not found: $filePath');
+      return null;
     }
     final content = await file.readAsString();
     final lines = LineSplitter.split(content).toList();
     if (lines.isEmpty) {
-      /*...*/
-      return;
+      Logger.error('Link file is empty.');
+      return null;
     }
     final totalParts = int.tryParse(lines[0]) ?? 0;
     if (totalParts <= 0 || lines.length < 4) {
-      /*...*/
-      return;
+      Logger.error('Link file is invalid.');
+      return null;
     }
 
-    final downloadsDir = await pathHelper.getDownloadsDirectoryPath();
-    final targetFileName = lines[1];
+    final downloadsDir = directory ?? await pathHelper.getDownloadsDirectoryPath();
+    final targetFileName = PathHelper.safeFileName(saveAs ?? lines[1]);
     final targetFilePath = '$downloadsDir${Platform.pathSeparator}$targetFileName';
     final expectedHash = lines[2];
 
@@ -66,14 +77,7 @@ class FileMerger {
           final url = await discordService.getFileUrl(
               jsonObj['channelId'], jsonObj['messageId']);
           richLinks.add(RichLink(jsonObj['partNo'], url));
-          // URL'leri toplarken de kullanıcıya bir "hazırlanıyor" bildirimi gösterebiliriz.
-          await notificationService.showProgressNotification(
-            id: notificationId,
-            current: (i - 3), // (i-4+1)
-            total: (lines.length - 4),
-            fileName: targetFileName,
-            operation: Language.get('preparing'), // "Hazırlanıyor"
-          );
+          onProgress?.call('preparing', done: i - 3, total: lines.length - 4);
         } catch (e) {
           Logger.error('URL fetching error for line: ${lines[i]} - $e');
           continue;
@@ -92,8 +96,8 @@ class FileMerger {
     }
 
     if (richLinks.length != totalParts) {
-      /*...*/
-      return;
+      Logger.error('Missing parts: ${richLinks.length} of $totalParts found.');
+      return null;
     }
 
     richLinks.sort((a, b) => a.partNumber.compareTo(b.partNumber));
@@ -101,6 +105,7 @@ class FileMerger {
 
     // --- AŞAMA 2: DOSYALARI İNDİRME ---
     Logger.info('--- Phase 2: Downloading all parts ---');
+    onProgress?.call('downloading', total: totalParts);
     stopwatch.start();
     int downloadedParts = 0;
     final partFiles = <String>[];
@@ -114,37 +119,31 @@ class FileMerger {
       final downloadedBytes =
       await fileDownloader.fileDownload(link.url, newFilePath);
       if (downloadedBytes < 0) {
-        /*...*/
+        Logger.error('Part ${link.partNumber} could not be downloaded.');
         stopwatch.stop();
-        return;
+        return null;
       }
 
       totalDownloadedBytes += downloadedBytes;
       downloadedParts++;
 
-      // Hız ve süre hesabı
-      double? speedMbps;
-      Duration? estimatedTime;
+      double? bytesPerSecond;
+      Duration? remaining;
       if (stopwatch.elapsedMilliseconds > 500) {
-        final bytesPerSecond =
-            (totalDownloadedBytes / stopwatch.elapsedMilliseconds) * 1000;
-        speedMbps = bytesPerSecond / (1024 * 1024);
+        bytesPerSecond = totalDownloadedBytes / stopwatch.elapsedMilliseconds * 1000;
         final averagePartSize = totalDownloadedBytes / downloadedParts;
         final remainingBytes = (totalParts - downloadedParts) * averagePartSize;
         if (bytesPerSecond > 0) {
-          estimatedTime =
-              Duration(seconds: (remainingBytes / bytesPerSecond).round());
+          remaining = Duration(seconds: (remainingBytes / bytesPerSecond).round());
         }
       }
 
-      await notificationService.showProgressNotification(
-        id: notificationId,
-        current: downloadedParts * partSize,
-        total: totalParts * partSize,
-        fileName: targetFileName,
-        operation: Language.get('downloading'),
-        speed: speedMbps,
-        estimatedTime: estimatedTime,
+      onProgress?.call(
+        'downloading',
+        done: downloadedParts,
+        total: totalParts,
+        bytesPerSecond: bytesPerSecond,
+        remaining: remaining,
       );
     }
     stopwatch.stop();
@@ -153,8 +152,6 @@ class FileMerger {
     Logger.info('--- Phase 3: Merging all parts ---');
     final targetFile = File(targetFilePath);
     final sink = targetFile.openWrite();
-    stopwatch.reset();
-    stopwatch.start();
     int mergedParts = 0;
 
     for (final partFileName in partFiles) {
@@ -162,40 +159,39 @@ class FileMerger {
       if (await partFile.exists()) {
         sink.add(await partFile.readAsBytes());
         mergedParts++;
-        await notificationService.showProgressNotification(
-          id: notificationId,
-          current: mergedParts * partSize,
-          total: totalParts * partSize,
-          fileName: targetFileName,
-          operation: Language.get('merging'),
-        );
+        onProgress?.call('merging', done: mergedParts, total: totalParts);
         await partFile.delete();
       }
     }
-    stopwatch.stop();
     await sink.close();
 
-    await notificationService
-        .cancelNotification(notificationId); // İlerleme bildirimini temizle
+    onProgress?.call('verifying');
     final calculatedHash = await fileHash.getFileHash(targetFilePath);
 
     if (calculatedHash != expectedHash) {
       Logger.error('File hash mismatch!');
-      await notificationService.showNotification(
-        Language.get('hashMismatchTitle'), // "Hash Uyuşmazlığı"
-        Language.get('hashMismatchBody'), // "Dosya bozuk olabilir..."
-        playSound: true,
-      );
+      if (notify) {
+        await notificationService.showNotification(
+          Language.get('hashMismatchTitle'), // "Hash Uyuşmazlığı"
+          Language.get('hashMismatchBody'), // "Dosya bozuk olabilir..."
+          playSound: true,
+        );
+      }
+      return null;
     } else {
       Logger.info('Successful File verified.');
-      await notificationService.showNotification(
-        Language.get('verifySuccessTitle'), // "İndirme Tamamlandı"
-        '$targetFileName ${Language.get('verifySuccessBody')}', // "... başarıyla indirildi."
-        playSound: true,
-      );
+      final savedPath =
+          Platform.isAndroid && directory == null
+              ? await AndroidPlatform.moveToDownloads(targetFilePath, targetFileName)
+              : targetFilePath;
+      if (notify) {
+        await notificationService.showNotification(
+          Language.get('verifySuccessTitle'), // "İndirme Tamamlandı"
+          '$targetFileName ${Language.get('verifySuccessBody')}', // "... başarıyla indirildi."
+          playSound: true,
+        );
+      }
+      return savedPath;
     }
   }
 }
-
-
-

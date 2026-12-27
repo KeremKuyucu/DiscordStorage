@@ -3,6 +3,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
+import 'package:discord_storage/services/android_platform.dart';
+import 'package:discord_storage/services/logger_service.dart';
 
 // Native struct for Windows Data Protection API (DPAPI)
 final class _DataBlob extends Struct {
@@ -54,11 +56,32 @@ typedef _CryptUnprotectDataDart = int Function(
 typedef _LocalFreeNative = Pointer<Void> Function(Pointer<Void> hMem);
 typedef _LocalFreeDart = Pointer<Void> Function(Pointer<Void> hMem);
 
-/// Windows DPAPI tabanlı güvenli şifreleme servisi.
-/// Bot token ve hassas bilgileri Windows kullanıcısının anahtarıyla şifreler,
+/// Bot token'ı ve hassas bilgileri Windows'ta kullanıcının anahtarıyla (DPAPI),
+/// Android'de cihazın anahtar deposuyla (Keystore) şifreler;
 /// diskte asla düz metin (plain text) olarak saklanmaz.
 class SecureStorageService {
   static const String _dpapiPrefix = 'dpapi:';
+  static const String _keystorePrefix = 'keystore:';
+
+  static bool isEncrypted(String text) =>
+      text.startsWith(_dpapiPrefix) || text.startsWith(_keystorePrefix);
+
+  static Future<String> encrypt(String plainText) async {
+    if (!Platform.isAndroid) return _encryptWithDpapi(plainText);
+    if (plainText.isEmpty) return '';
+    return '$_keystorePrefix${await AndroidPlatform.encrypt(plainText)}';
+  }
+
+  /// Şifresi çözülemeyen metin için boş döner. Şifrelenmemiş metin aynen döner.
+  static Future<String> decrypt(String text) async {
+    if (!text.startsWith(_keystorePrefix)) return _decryptWithDpapi(text);
+    try {
+      return await AndroidPlatform.decrypt(text.substring(_keystorePrefix.length));
+    } catch (e) {
+      Logger.error('Token could not be decrypted: $e');
+      return '';
+    }
+  }
 
   static DynamicLibrary? _crypt32;
   static DynamicLibrary? _kernel32;
@@ -89,7 +112,7 @@ class SecureStorageService {
   }
 
   /// Verilen metni Windows DPAPI ile şifreler ve Base64 formatında döndürür.
-  static String encrypt(String plainText) {
+  static String _encryptWithDpapi(String plainText) {
     if (plainText.isEmpty) return '';
 
     _init();
@@ -152,7 +175,7 @@ class SecureStorageService {
   }
 
   /// Şifrelenmiş DPAPI metnini çözer. Eğer veri şifrelenmemişse düz metin olarak döner.
-  static String decrypt(String cipherText) {
+  static String _decryptWithDpapi(String cipherText) {
     if (cipherText.isEmpty) return '';
 
     if (!cipherText.startsWith(_dpapiPrefix)) {

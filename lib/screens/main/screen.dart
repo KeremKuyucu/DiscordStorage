@@ -1,778 +1,766 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
-import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
-import 'package:theme_mode_builder/theme_mode_builder.dart';
-import 'package:discord_storage/services/bottom_bar_service.dart';
-import 'package:discord_storage/screens/settings/screen.dart';
+import 'package:discord_storage/screens/main/file_row.dart';
+import 'package:discord_storage/screens/main/name_dialog.dart';
+import 'package:discord_storage/screens/main/preview_dialog.dart';
 import 'package:discord_storage/screens/settings/service.dart';
-import 'package:discord_storage/services/file_system_service.dart';
+import 'package:discord_storage/services/android_platform.dart';
 import 'package:discord_storage/services/download_service.dart';
-import 'package:discord_storage/services/file_spliter.dart';
 import 'package:discord_storage/services/file_merger.dart';
-import 'package:discord_storage/services/discord_service.dart';
-import 'package:discord_storage/services/path_service.dart';
-import 'package:discord_storage/services/logger_service.dart';
-import 'package:discord_storage/services/localization_service.dart';
-import 'package:discord_storage/services/developer_info.dart';
-import 'package:discord_storage/services/update_checker_service.dart';
+import 'package:discord_storage/services/file_spliter.dart';
+import 'package:discord_storage/services/file_system_service.dart';
 import 'package:discord_storage/services/link_generator.dart';
-import 'package:discord_storage/services/telemetry_service.dart';
-import 'package:path/path.dart' as path;
+import 'package:discord_storage/services/localization_service.dart';
+import 'package:discord_storage/services/preview_service.dart';
+import 'package:discord_storage/services/protocol_service.dart';
+import 'package:discord_storage/services/stored_file_service.dart';
+import 'package:discord_storage/services/transfers.dart';
 
-class DiscordStorageLobi extends StatefulWidget {
+class FilesScreen extends StatefulWidget {
+  /// Uygulama bir paylaşım linkiyle açıldıysa indirilecek dosyanın kimliği.
   final String? initialMessageId;
-  const DiscordStorageLobi({super.key, this.initialMessageId});
+  final VoidCallback onOpenSettings;
+
+  const FilesScreen({super.key, this.initialMessageId, required this.onOpenSettings});
 
   @override
-  State<DiscordStorageLobi> createState() => _DiscordStorageLobiState();
+  State<FilesScreen> createState() => _FilesScreenState();
 }
 
-class _DiscordStorageLobiState extends State<DiscordStorageLobi> {
-  List<String> currentPath = [];
-  late final Filespliter filespliter = Filespliter();
-  final FileSystemService fileSystemService = FileSystemService();
-  late final DiscordService discordService = DiscordService();
-  late final FileDownloader fileDownloader = FileDownloader();
-  late final PathHelper pathHelper = PathHelper();
-  late final FileMerger fileMerger = FileMerger();
-  late final LinkGenerator _linkGenerator = LinkGenerator();
+class _FilesScreenState extends State<FilesScreen> {
+  final FileSystemService _tree = FileSystemService.instance;
+  final StoredFileService _storedFiles = StoredFileService();
+  final Transfers _transfers = Transfers.instance;
+  final TextEditingController _search = TextEditingController();
+  List<String> _path = [];
+  bool _loading = true;
+  StreamSubscription<String>? _links;
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
-    _initializeGame();
+    if (Platform.isAndroid) {
+      _links = AndroidPlatform.links.listen((link) {
+        final messageId = ProtocolService.parseMessageId(link);
+        if (messageId != null && mounted) _confirmSharedDownload(messageId);
+      });
+      // Önceki açılışta yarım kalan yüklemelerin önbellekteki kopyaları
+      FilePicker.platform.clearTemporaryFiles().ignore();
+    }
+    // Uygulamaya dönülünce diğer cihazlarda yapılan değişiklikler görünür.
+    _lifecycle = AppLifecycleListener(onResume: _tree.load);
+    _load();
   }
 
-  Future<void> _initializeGame() async {
-    await fileSystemService.load();
+  @override
+  void dispose() {
+    _links?.cancel();
+    _lifecycle.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    // Kayıtlı liste, Discord'un yanıtı beklenmeden görünür.
+    await _tree.restore();
+    if (mounted && _childrenOf([]).isNotEmpty) setState(() => _loading = false);
+    await _tree.load();
     if (!mounted) return;
-    setState(() {});
-
-    UpdateChecker(
-      context: context,
-      repoOwner: 'KeremKuyucu',
-      repoName: 'DiscordStorage',
-    ).checkForUpdate();
-
-    if (SettingsService.isDarkMode) {
-      ThemeModeBuilderConfig.setDark();
-    } else {
-      ThemeModeBuilderConfig.setLight();
-    }
-    if (SettingsService.token.isEmpty) {
-      selectedIndex = 1;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => SettingsPage()),
-      );
-    }
-    TelemetryService.sendEventOnce(
-      appId: 'discordstorage',
-      userId: SettingsService.storageChannelId,
-      eventEndpoint: "app_opened",
-    );
-
-    if (widget.initialMessageId != null && widget.initialMessageId!.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _handleSharedMessageId(widget.initialMessageId!);
-      });
-    }
+    setState(() => _loading = false);
+    final messageId = widget.initialMessageId;
+    if (messageId != null && messageId.isNotEmpty) await _confirmSharedDownload(messageId);
   }
 
-  // ----------------- Buton Fonksiyonları -----------------
-
-  void _goBack() {
-    if (currentPath.isNotEmpty) {
-      setState(() {
-        currentPath.removeLast();
-      });
-    }
-  }
-
-  Future<void> _showCreateFolderDialog(BuildContext context) async {
-    String folderName = '';
-    await showDialog(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text(Language.get('createNewFolder')),
-            content: TextField(
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: Language.get('folderNameHint'),
-              ),
-              onChanged: (value) {
-                folderName = value;
-              },
-              onSubmitted: (_) => Navigator.pop(context),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(Language.get('cancel')),
-              ),
-              TextButton(
-                onPressed: () {
-                  if (folderName.trim().isNotEmpty) {
-                    fileSystemService.createFolder(
-                      currentPath,
-                      folderName.trim(),
-                    );
-                    fileSystemService.save();
-                    setState(() {});
-                  }
-                  Navigator.pop(context);
-                },
-                child: Text(Language.get('create')),
-              ),
-            ],
-          ),
-    );
-  }
-
-  void _enterFolder(String folderName) {
+  void _openFolder(List<String> path) {
     setState(() {
-      currentPath.add(folderName);
+      _path = path;
+      _search.clear();
     });
   }
 
-  void _moveItemUp(String name) {
-    final currentDir = fileSystemService.getNodeAt(currentPath);
-    if (currentDir == null) return;
-
-    final childrenKeys = currentDir['children'].keys.toList();
-    final index = childrenKeys.indexOf(name);
-    if (index > 0) {
-      final keys = childrenKeys;
-      final temp = keys[index - 1];
-      keys[index - 1] = keys[index];
-      keys[index] = temp;
-
-      final newChildren = <String, dynamic>{};
-      for (var k in keys) {
-        newChildren[k] = currentDir['children'][k];
-      }
-      currentDir['children'] = newChildren;
-      fileSystemService.save();
-      setState(() {});
-    }
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _moveItemDown(String name) {
-    final currentDir = fileSystemService.getNodeAt(currentPath);
-    if (currentDir == null) return;
+  // ----------------- Ağaç işlemleri -----------------
 
-    final childrenKeys = currentDir['children'].keys.toList();
-    final index = childrenKeys.indexOf(name);
-    if (index >= 0 && index < childrenKeys.length - 1) {
-      final keys = childrenKeys;
-      final temp = keys[index + 1];
-      keys[index + 1] = keys[index];
-      keys[index] = temp;
+  Map<String, dynamic> _childrenOf(List<String> folder) =>
+      _tree.getNodeAt(folder)?['children'] as Map<String, dynamic>? ?? {};
 
-      final newChildren = <String, dynamic>{};
-      for (var k in keys) {
-        newChildren[k] = currentDir['children'][k];
-      }
-      currentDir['children'] = newChildren;
-      fileSystemService.save();
-      setState(() {});
-    }
+  Future<void> _createFolder() async {
+    final folder = _path;
+    final name = await showDialog<String>(
+      context: context,
+      builder:
+          (context) => NameDialog(
+            title: Language.get('newFolder'),
+            label: Language.get('folderNameHint'),
+            action: Language.get('create'),
+            takenNames: _childrenOf(folder).keys.toSet(),
+          ),
+    );
+    if (name == null) return;
+    _tree.createFolder(folder, name);
+    _tree.save();
   }
 
-  void _showDeleteConfirmationDialog(
-    String name,
-    bool isFolder,
-    String channelId,
-  ) {
-    bool deleteFromDiscord = false;
+  Future<void> _rename(FileEntry entry) async {
+    final newName = await showDialog<String>(
+      context: context,
+      builder:
+          (context) => NameDialog(
+            title: Language.get('rename'),
+            label: Language.get('newNameLabel'),
+            action: Language.get('save'),
+            initialName: entry.name,
+            takenNames: _childrenOf(entry.folder).keys.toSet()..remove(entry.name),
+          ),
+    );
+    if (newName == null || newName == entry.name) return;
+    if (!_tree.renameItem(entry.folder, entry.name, newName)) return;
+    _tree.save();
+    if (!entry.isFolder) _storedFiles.rename(entry.node, newName);
+  }
 
-    showDialog(
+  void _reorder(FileEntry entry, int offset) {
+    final folder = _tree.getNodeAt(entry.folder);
+    if (folder == null) return;
+    final items = _childrenOf(entry.folder).entries.toList();
+    final from = items.indexWhere((item) => item.key == entry.name);
+    final to = from + offset;
+    if (from < 0 || to < 0 || to >= items.length) return;
+    items.insert(to, items.removeAt(from));
+    folder['children'] = Map<String, dynamic>.fromEntries(items);
+    _tree.save();
+  }
+
+  void _move(FileEntry entry, List<String> target) {
+    if (!_tree.moveItem(entry.folder, entry.name, target)) {
+      _showMessage('${entry.name} ${Language.get('moveNameConflict')}');
+      return;
+    }
+    _tree.save();
+  }
+
+  Future<void> _confirmDelete(FileEntry entry) async {
+    bool fromDiscord = false;
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) {
+        final colors = Theme.of(context).colorScheme;
         return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              title: Text('$name ${Language.get('deleteFileConfirmation')}'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(Language.get('permanentlyDelete')),
-                  SizedBox(height: 16),
-                  if (!isFolder)
-                    Row(
-                      children: [
-                        Checkbox(
-                          value: deleteFromDiscord,
-                          onChanged: (bool? value) {
-                            setState(() {
-                              deleteFromDiscord = value ?? false;
-                            });
-                          },
+          builder:
+              (context, setState) => AlertDialog(
+                title: Text('${entry.name} ${Language.get('deleteFileConfirmation')}'),
+                content: SizedBox(
+                  width: 420,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        Language.get(
+                          entry.isFolder
+                              ? 'deleteFolderBody'
+                              : fromDiscord
+                              ? 'deleteFromDiscordBody'
+                              : 'deleteFromListBody',
                         ),
-                        Expanded(
-                          child: Text(Language.get('deleteFromDiscord')),
+                      ),
+                      if (!entry.isFolder) ...[
+                        const SizedBox(height: 12),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(Language.get('deleteFromDiscord')),
+                          value: fromDiscord,
+                          onChanged: (value) => setState(() => fromDiscord = value!),
                         ),
                       ],
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(Language.get('cancel')),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colors.error,
+                      foregroundColor: colors.onError,
                     ),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(Language.get('deleteConfirmation')),
+                  ),
                 ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(Language.get('cancel')),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    fileSystemService.deleteItem(currentPath, name);
-                    if (deleteFromDiscord) {
-                      await discordService.deleteDiscordChannel(channelId);
-                    }
-                    fileSystemService.save();
-                    setState(() {});
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  child: Text(Language.get('deleteConfirmation')),
-                ),
-              ],
-            );
-          },
         );
       },
     );
-  }
-
-  void _showRenameDialog(String oldName, bool isFolder, String channelId) {
-    final controller = TextEditingController(text: oldName);
-
-    showDialog(
-      context: context,
-      builder:
-          (context) => AlertDialog(
-            title: Text(Language.get('rename')),
-            content: TextField(
-              controller: controller,
-              decoration: InputDecoration(
-                labelText: Language.get('newNameLabel'),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text(Language.get('cancel')),
-              ),
-              TextButton(
-                onPressed: () {
-                  final newName = controller.text.trim();
-                  if (newName.isNotEmpty && newName != oldName) {
-                    fileSystemService.renameItem(currentPath, oldName, newName);
-                    fileSystemService.save();
-                    if (!isFolder) {
-                      discordService.renameChannel(
-                        channelId: channelId,
-                        newName: newName,
-                      );
-                    }
-                    setState(() {});
-                  }
-                  Navigator.of(context).pop();
-                },
-                child: Text(Language.get('save')),
-              ),
-            ],
-          ),
-    );
-  }
-
-  Future<void> _shareFile(String fileName, String channelId) async {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$fileName ${Language.get('shareFileDownloading')}'),
-      ),
-    );
-
-    final messages = await discordService.getMessages(channelId, 1);
-    final lastMessageContent = messages.first;
-    final Map<String, dynamic> data = jsonDecode(lastMessageContent);
-
-    final messageId = data['messageId'];
-    final fileNameFromMessage = data['fileName'] + 'temp.txt';
-    final downloadsDir = await pathHelper.getDownloadsDirectoryPath();
-    final filePath = path.join(downloadsDir, fileNameFromMessage);
-    final channelIdFromMessage = data['channelId'];
-
-    final url = await discordService.getFileUrl(
-      channelIdFromMessage,
-      messageId,
-    );
-    await fileDownloader.fileDownload(url, filePath);
-    final shareUrl = await _linkGenerator.generateShareLinkFromFile(filePath);
-
-    final linkFile = File(filePath);
-    if (await linkFile.exists()) {
-      await linkFile.delete();
+    if (confirmed != true) return;
+    if (fromDiscord) {
+      _deleteFromDiscord(entry);
+    } else {
+      _tree.deleteItem(entry.folder, entry.name);
+      _tree.save();
     }
+  }
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$fileName ${Language.get('shareFileUploaded')}')),
-    );
+  // ----------------- Aktarımlar -----------------
 
-    // İşlem bittikten sonra URL gösteren ve butonlar olan dialog
-    if (shareUrl != null) {
-      showDialog(
-        context: context,
-        builder: (ctx) {
-          return AlertDialog(
-            title: Text(Language.get('shareFileUploaded')),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SelectableText(shareUrl),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    ElevatedButton.icon(
-                      onPressed: () async {
-                        await SharePlus.instance.share(
-                          ShareParams(text: shareUrl),
-                        );
-                      },
-                      icon: const Icon(Icons.share),
-                      label: Text(Language.get('share')),
-                    ),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: shareUrl));
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          SnackBar(
-                            content: Text(Language.get('copiedToClipboard')),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.copy),
-                      label: Text(Language.get('copyUrl')),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+  void _deleteFromDiscord(FileEntry entry) {
+    _transfers.run(TransferKind.delete, entry.name, (transfer) async {
+      transfer.report('deletingFile');
+      await _storedFiles.delete(entry.node);
+      await PreviewService.instance.remove(entry.node['id']);
+      await _tree.load();
+      // Silme sürerken aynı yere başka bir dosya gelmiş olabilir.
+      if (_tree.getNodeAt(entry.path)?['id'] == entry.node['id']) {
+        _tree.deleteItem(entry.folder, entry.name);
+      }
+      await _tree.save();
+      return null;
+    });
+  }
+
+  Future<void> _pickAndUpload() async {
+    final folder = _path;
+    final result = await FilePicker.platform.pickFiles(allowMultiple: true);
+    for (final file in result?.files ?? const <PlatformFile>[]) {
+      final path = file.path;
+      if (path == null) continue;
+      _transfers.run(
+        TransferKind.upload,
+        p.basename(path),
+        (transfer) async {
+          final error = await Filespliter().splitFileAndUpload(
+            path,
+            folder: folder,
+            onProgress: transfer.report,
           );
+          // Android'de seçilen dosya uygulamanın önbelleğine kopyalanır.
+          if (error == null && Platform.isAndroid) await File(path).delete();
+          return error;
         },
       );
     }
   }
 
-  void _showDownloadLinkDialog(BuildContext context) async {
-    final messageId = await showDialog<String>(
+  void _download(FileEntry entry) {
+    _transfers.run(TransferKind.download, entry.name, (transfer) async {
+      transfer.outputPath = await _storedFiles.withManifest(
+        entry.node,
+        (manifest) => FileMerger().mergeFiles(
+          manifest.path,
+          false,
+          saveAs: entry.name,
+          onProgress: transfer.report,
+        ),
+      );
+      return transfer.outputPath == null ? Language.get('downloadIncomplete') : null;
+    });
+  }
+
+  void _downloadShared(String messageId) {
+    _transfers.run(TransferKind.download, messageId, (transfer) async {
+      final manifest = await FileDownloader().sharedFileDownload(messageId);
+      if (manifest == null) return Language.get('fileCreationFailed');
+      transfer.outputPath = await FileMerger().mergeFiles(
+        manifest,
+        true,
+        onProgress: transfer.report,
+      );
+      return transfer.outputPath == null ? Language.get('downloadIncomplete') : null;
+    });
+  }
+
+  Future<void> _share(FileEntry entry) async {
+    String? url;
+    await _transfers.run(TransferKind.share, entry.name, (transfer) async {
+      url = await _storedFiles.withManifest(
+        entry.node,
+        (manifest) => LinkGenerator().generateShareLinkFromFile(
+          manifest.path,
+          onProgress: transfer.report,
+        ),
+      );
+      return url == null ? Language.get('shareError') : null;
+    });
+    if (url != null) await _showShareLink(url!);
+  }
+
+  Future<void> _showShareLink(String url) async {
+    if (!mounted) return;
+    await showDialog<void>(
       context: context,
-      builder: (context) {
-        String input = '';
-        return AlertDialog(
-          title: Text(Language.get('enterFileId')),
-          content: TextField(
-            onChanged: (value) => input = value,
-            decoration: InputDecoration(hintText: Language.get('messageId')),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, null),
-              child: Text(Language.get('cancel')),
+      builder:
+          (context) => AlertDialog(
+            title: Text(Language.get('shareLinkReady')),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText(url),
+                  const SizedBox(height: 12),
+                  Text(
+                    Language.get('shareLinkExpires'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, input.trim()),
-              child: Text(Language.get('ok')),
+            actions: [
+              TextButton(
+                onPressed: () => SharePlus.instance.share(ShareParams(text: url)),
+                child: Text(Language.get('share')),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: url));
+                  Navigator.pop(context);
+                  _showMessage(Language.get('copiedToClipboard'));
+                },
+                child: Text(Language.get('copyUrl')),
+              ),
+            ],
+          ),
+    );
+  }
+
+  Future<void> _askSharedId() async {
+    final id = await showDialog<String>(
+      context: context,
+      builder:
+          (context) => NameDialog(
+            title: Language.get('sharedFileDownload'),
+            label: Language.get('enterFileId'),
+            action: Language.get('download'),
+          ),
+    );
+    if (id != null) _downloadShared(id);
+  }
+
+  Future<void> _confirmSharedDownload(String messageId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: Text(Language.get('sharedFileDownload')),
+            content: Text('${Language.get('sharedFileConfirm')}\n\nID: $messageId'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(Language.get('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(Language.get('download')),
+              ),
+            ],
+          ),
+    );
+    if (confirmed == true) _downloadShared(messageId);
+  }
+
+  // ----------------- Görünüm -----------------
+
+  /// [entries] listede görünen öğelerdir; önizlemede aralarında gezilir.
+  void _preview(FileEntry entry, List<FileEntry> entries) {
+    final files = entries.where((entry) => entry.previewKind != null).toList();
+    showDialog<void>(
+      context: context,
+      builder:
+          (context) => PreviewDialog(
+            entries: files,
+            initialIndex: files.indexOf(entry),
+            onDownload: _download,
+          ),
+    );
+  }
+
+  Future<void> _showMenu(FileEntry entry, Offset position, {VoidCallback? onPreview}) async {
+    final colors = Theme.of(context).colorScheme;
+    PopupMenuItem<VoidCallback> item(
+      IconData icon,
+      String labelKey,
+      VoidCallback action, {
+      Color? color,
+    }) => PopupMenuItem(
+      value: action,
+      height: 40,
+      child: Row(
+        children: [
+          Icon(icon, size: 19, color: color ?? colors.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Text(Language.get(labelKey), style: TextStyle(fontSize: 14, color: color)),
+        ],
+      ),
+    );
+
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final action = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromRect(position & Size.zero, Offset.zero & overlay.size),
+      popUpAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 150),
+        reverseDuration: Duration(milliseconds: 80),
+      ),
+      items: [
+        if (entry.isFolder)
+          item(Icons.folder_open_outlined, 'open', () => _openFolder(entry.path))
+        else ...[
+          if (onPreview != null) item(Icons.visibility_outlined, 'preview', onPreview),
+          item(Icons.download_outlined, 'download', () => _download(entry)),
+          item(Icons.link, 'share', () => _share(entry)),
+        ],
+        const PopupMenuDivider(),
+        item(Icons.edit_outlined, 'rename', () => _rename(entry)),
+        // Arama sonuçları farklı klasörlerden geldiği için sıralanamaz.
+        if (_search.text.isEmpty) ...[
+          item(Icons.arrow_upward, 'moveUp', () => _reorder(entry, -1)),
+          item(Icons.arrow_downward, 'moveDown', () => _reorder(entry, 1)),
+        ],
+        const PopupMenuDivider(),
+        item(Icons.delete_outline, 'delete', () => _confirmDelete(entry), color: colors.error),
+      ],
+    );
+    action?.call();
+  }
+
+  List<FileEntry> _entriesIn(List<String> folder) => [
+    for (final MapEntry(:key, :value) in _childrenOf(folder).entries)
+      FileEntry(folder, key, value),
+  ];
+
+  /// Adında [query] geçen öğeleri bütün klasörlerde arar.
+  List<FileEntry> _find(String query, List<String> folder) => [
+    for (final entry in _entriesIn(folder)) ...[
+      if (entry.name.toLowerCase().contains(query)) entry,
+      if (entry.isFolder) ..._find(query, entry.path),
+    ],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _tree,
+      builder: (context, _) {
+        // Açık klasör silinmiş veya sunucu değişmiş olabilir.
+        while (_path.isNotEmpty && _tree.getNodeAt(_path) == null) {
+          _path = _path.sublist(0, _path.length - 1);
+        }
+        final query = _search.text.trim().toLowerCase();
+        final entries = query.isEmpty ? _entriesIn(_path) : _find(query, const []);
+        return Column(
+          children: [
+            _header(),
+            Expanded(
+              child:
+                  _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : entries.isEmpty
+                      ? _emptyState(searching: query.isNotEmpty)
+                      : _list(entries, searching: query.isNotEmpty),
             ),
           ],
         );
       },
     );
-
-    if (messageId == null || messageId.isEmpty) return;
-
-    await _startDownloadSharedFile(messageId);
   }
 
-  Future<void> _handleSharedMessageId(String messageId) async {
-    if (!mounted) return;
-    final shouldDownload = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(Language.get('sharedFileDownload')),
-        content: Text('ID: $messageId\n\nBu dosyayı indirmek istiyor musunuz?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(Language.get('cancel')),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(Language.get('ok')),
-          ),
-        ],
-      ),
-    );
-
-    if (shouldDownload == true) {
-      await _startDownloadSharedFile(messageId);
-    }
-  }
-
-  Future<void> _startDownloadSharedFile(String messageId) async {
-    try {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${Language.get('downloadingFile')} ($messageId)')),
-      );
-
-      final filePath = await fileDownloader.sharedFileDownload(messageId);
-
-      if (filePath == null) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(Language.get('fileCreationFailed'))),
-        );
-        return;
-      }
-      await fileMerger.mergeFiles(filePath, true);
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(Language.get('sharedFileDownloaded'))),
-      );
-    } catch (e, stack) {
-      Logger.error('Error: $e\n$stack');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(Language.get('fileCreationFailed'))),
-      );
-    }
-  }
-
-  void _downloadFile(String fileName, String channelId) async {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$fileName ${Language.get('downloadingFile')}')),
-    );
-    final messages = await discordService.getMessages(channelId, 1);
-
-    final lastMessageContent = messages.first;
-    final Map<String, dynamic> data = jsonDecode(lastMessageContent);
-
-    final messageId = data['messageId'];
-    final fileNameFromMessage = data['fileName'] + 'temp.txt';
-    final downloadsDir = await pathHelper.getDownloadsDirectoryPath();
-    final filePath = path.join(downloadsDir, fileNameFromMessage);
-    final channelIdFromMessage = data['channelId'];
-
-    final url = await discordService.getFileUrl(
-      channelIdFromMessage,
-      messageId,
-    );
-    await fileDownloader.fileDownload(url, filePath);
-
-    await fileMerger.mergeFiles(filePath, false);
-
-    final file = File(filePath);
-    if (await file.exists()) {
-      await file.delete();
-      Logger.info('$fileNameFromMessage deleted');
-    }
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(Language.get('downloadComplete'))));
-  }
-
-  Future<void> _pickAndStartUpload() async {
-    final result = await FilePicker.platform.pickFiles();
-    if (result != null && result.files.single.path != null) {
-      String filePath = result.files.single.path!;
-      String linksPath = '${filePath}_links.txt';
-      // ignore: use_build_context_synchronously
-      await filespliter.splitFileAndUpload(filePath, linksPath, context);
-      final linkFile = File(linksPath);
-      if (await linkFile.exists()) {
-        await linkFile.delete();
-      }
-    } else {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(Language.get('fileNotSelected'))));
-    }
-  }
-
-  // ---------------------------------------------------------
-
-  @override
-  Widget build(BuildContext context) {
-    final currentDir = fileSystemService.getNodeAt(currentPath);
-    if (currentDir == null || currentDir['type'] != 'folder') {
-      return Scaffold(
-        appBar: AppBar(title: Text(Language.get('invalidFolder'))),
-        body: Center(child: Text(Language.get('noFolderFound'))),
-      );
-    }
-
-    final rawChildren = currentDir['children'] as Map<dynamic, dynamic>;
-    final Map<String, Map<String, dynamic>> children = rawChildren.map(
-      (key, value) => MapEntry(
-        key.toString(),
-        Map<String, dynamic>.from(value as Map<String, dynamic>),
-      ),
-    );
-
-    final items = children.keys.toList();
-    final List<String> displayItems = [
-      if (currentPath.isNotEmpty) '...',
-      ...items,
-    ];
-
-    return Scaffold(
-      appBar: AppBar(
-        leading:
-            currentPath.isNotEmpty
-                ? IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: _goBack,
-                )
-                : IconButton(
-                  icon: const Icon(Icons.info_outline),
-                  onPressed: () {
-                    DeveloperInfo.show(context);
-                  },
-                ),
-        iconTheme: const IconThemeData(size: 35.0, color: Colors.blue),
-        title: Text(
-          currentPath.isEmpty ? 'DiscordStorage' : currentPath.join('/'),
-          style: const TextStyle(color: Colors.purple),
-        ),
-        centerTitle: true,
-        actionsIconTheme: const IconThemeData(size: 35.0, color: Colors.blue),
-        actions: [
-          Tooltip(
-            message: Language.get('uploadFileMessage'),
-            child: IconButton(
-              icon: const Icon(Icons.upload_file),
-              onPressed: _pickAndStartUpload,
-            ),
-          ),
-          Tooltip(
-            message: Language.get('createFolderMessage'),
-            child: IconButton(
-              icon: const Icon(Icons.create_new_folder),
-              onPressed: () => _showCreateFolderDialog(context),
-            ),
-          ),
-          Tooltip(
-            message: Language.get('sharedFileDownloadMessage'),
-            child: IconButton(
-              icon: const Icon(Icons.download),
-              onPressed: () => _showDownloadLinkDialog(context),
-            ),
-          ),
-          //const SizedBox(width: 24.0),
-        ],
-      ),
-      body: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: displayItems.length,
-        separatorBuilder: (_, __) => Divider(),
-        itemBuilder: (context, index) {
-          final name = displayItems[index];
-
-          if (name == '...') {
-            return DragTarget<Map<String, dynamic>>(
-              onWillAcceptWithDetails: (_) => currentPath.isNotEmpty,
-              onAcceptWithDetails: (details) {
-                fileSystemService.moveItem(
-                  details.data['path'],
-                  details.data['name'],
-                  currentPath.sublist(0, currentPath.length - 1),
-                );
-                fileSystemService.save();
-                setState(() {});
-              },
-              builder:
-                  (context, candidateData, rejectedData) => ListTile(
-                    leading: Icon(Icons.arrow_upward, color: Colors.purple),
-                    title: Text('...'),
-                    onTap: _goBack,
-                    tileColor:
-                        candidateData.isNotEmpty
-                            ? Colors.purple.withValues(alpha: 0.2)
-                            : null,
+  Widget _header() {
+    final searchField = SizedBox(
+      height: 40,
+      child: TextField(
+        controller: _search,
+        onChanged: (_) => setState(() {}),
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          hintText: Language.get('searchFiles'),
+          prefixIcon: const Icon(Icons.search, size: 19),
+          suffixIcon:
+              _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                    icon: const Icon(Icons.close, size: 17),
+                    tooltip: Language.get('clearSearch'),
+                    onPressed: () => setState(_search.clear),
                   ),
+        ),
+      ),
+    );
+    final buttons = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.cloud_download_outlined),
+          tooltip: Language.get('sharedFileDownloadMessage'),
+          onPressed: _askSharedId,
+        ),
+        IconButton(
+          icon: const Icon(Icons.create_new_folder_outlined),
+          tooltip: Language.get('newFolder'),
+          onPressed: _createFolder,
+        ),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+          onPressed: SettingsService.isConnected ? _pickAndUpload : null,
+          icon: const Icon(Icons.upload, size: 18),
+          label: Text(Language.get('upload')),
+        ),
+      ],
+    );
+    final breadcrumbs = _Breadcrumbs(path: _path, onOpen: _openFolder, onDrop: _move);
+
+    return Padding(
+      // Yolun ilk adımında 8 birim iç boşluk var; yazısı listeyle hizalansın.
+      padding: const EdgeInsets.fromLTRB(12, 16, 20, 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth > 700) {
+            return Row(
+              children: [
+                Expanded(child: breadcrumbs),
+                const SizedBox(width: 16),
+                SizedBox(width: 220, child: searchField),
+                const SizedBox(width: 12),
+                buttons,
+              ],
             );
           }
-
-          final item = children[name]!;
-          final isFolder = item['type'] == 'folder';
-
-          return DragTarget<Map<String, dynamic>>(
-            onWillAcceptWithDetails: (_) => isFolder,
-            onAcceptWithDetails: (details) {
-              fileSystemService.moveItem(details.data['path'], details.data['name'], [
-                ...currentPath,
-                name,
-              ]);
-              fileSystemService.save();
-              setState(() {});
-            },
-            builder:
-                (
-                  context,
-                  candidateData,
-                  rejectedData,
-                ) => Draggable<Map<String, dynamic>>(
-                  data: {'name': name, 'path': List<String>.from(currentPath)},
-                  feedback: Material(
-                    color: Colors.transparent,
-                    child: Container(
-                      padding: EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.deepPurple.withValues(alpha: 0.8),
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: [
-                          BoxShadow(color: Colors.black26, blurRadius: 6),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isFolder ? Icons.folder : Icons.insert_drive_file,
-                            color: Colors.white,
-                          ),
-                          SizedBox(width: 8),
-                          Text(name, style: TextStyle(color: Colors.white)),
-                        ],
-                      ),
-                    ),
-                  ),
-                  childWhenDragging: Opacity(
-                    opacity: 0.5,
-                    child: _buildListTile(name, isFolder),
-                  ),
-                  child: _buildListTile(name, isFolder),
-                ),
+          return Column(
+            children: [
+              Row(children: [Expanded(child: breadcrumbs), const SizedBox(width: 12), buttons]),
+              const SizedBox(height: 12),
+              Padding(padding: const EdgeInsets.only(left: 8), child: searchField),
+            ],
           );
         },
       ),
-      bottomNavigationBar: BottomNavBarWidget(),
     );
   }
 
-  Widget _buildListTile(String name, bool isFolder) {
-    final item = fileSystemService.getNodeAt([...currentPath, name]);
-    final channelId = item?['id'] ?? '';
+  Widget _list(List<FileEntry> entries, {required bool searching}) {
+    final headerStyle = TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+          child: FileColumns(
+            name: Text(Language.get('columnName'), style: headerStyle),
+            date: Text(Language.get('columnDate'), style: headerStyle),
+            size: Text(Language.get('columnSize'), style: headerStyle),
+          ),
+        ),
+        const Divider(indent: 20, endIndent: 20),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+            itemCount: entries.length,
+            itemBuilder: (context, index) => _draggableRow(entries[index], entries, searching),
+          ),
+        ),
+      ],
+    );
+  }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Icon(
-            isFolder ? Icons.folder : Icons.insert_drive_file,
-            color: isFolder ? Colors.amber : Colors.grey,
-          ),
-          SizedBox(width: 8),
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                if (isFolder) {
-                  _enterFolder(name);
-                } else {
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(SnackBar(content: Text(name)));
-                }
-              },
-              child: Text(
-                name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 16),
-              ),
+  Widget _draggableRow(FileEntry entry, List<FileEntry> entries, bool searching) {
+    final onPreview = entry.previewKind == null ? null : () => _preview(entry, entries);
+    return _DropTarget(
+      folder: entry.isFolder ? entry.path : null,
+      onDrop: _move,
+      builder: (highlighted) {
+        final row = FileRow(
+          entry: entry,
+          showFolder: searching,
+          highlighted: highlighted,
+          onOpen: entry.isFolder ? () => _openFolder(entry.path) : onPreview,
+          onDownload: entry.isFolder ? null : () => _download(entry),
+          onMenu: (position) => _showMenu(entry, position, onPreview: onPreview),
+        );
+        // Dokunmatik ekranda sürükleme, listeyi kaydırmayı engellerdi.
+        if (Platform.isAndroid) return row;
+        return Draggable<FileEntry>(
+          data: entry,
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          feedback: _DragLabel(entry),
+          child: row,
+        );
+      },
+    );
+  }
+
+  Widget _emptyState({required bool searching}) {
+    if (searching) return _message(Icons.search_off, 'noResults');
+    if (!SettingsService.isConnected) {
+      return _message(
+        Icons.link_off,
+        'notConnected',
+        body: 'notConnectedBody',
+        button: FilledButton(
+          onPressed: widget.onOpenSettings,
+          child: Text(Language.get('openSettings')),
+        ),
+      );
+    }
+    if (_path.isNotEmpty) return _message(Icons.folder_open_outlined, 'emptyFolder');
+    return _message(
+      Icons.cloud_upload_outlined,
+      'noFiles',
+      body: 'noFilesBody',
+      button: FilledButton(
+        onPressed: _pickAndUpload,
+        child: Text(Language.get('uploadFileMessage')),
+      ),
+    );
+  }
+
+  Widget _message(IconData icon, String title, {String? body, Widget? button}) {
+    final colors = Theme.of(context).colorScheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 44, color: colors.onSurfaceVariant),
+            const SizedBox(height: 16),
+            Text(
+              Language.get(title),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
-          ),
-          PopupMenuButton<String>(
-            icon: Icon(Icons.more_vert),
-            onSelected: (value) {
-              switch (value) {
-                case 'up':
-                  _moveItemUp(name);
-                  break;
-                case 'down':
-                  _moveItemDown(name);
-                  break;
-                case 'download':
-                  _downloadFile(name, channelId);
-                  break;
-                case 'share':
-                  _shareFile(name, channelId);
-                  break;
-                case 'rename':
-                  _showRenameDialog(name, isFolder, channelId);
-                  break;
-                case 'delete':
-                  _showDeleteConfirmationDialog(name, isFolder, channelId);
-                  break;
-              }
-            },
-            itemBuilder:
-                (context) => <PopupMenuEntry<String>>[
-                  PopupMenuItem<String>(
-                    value: 'up',
-                    child: ListTile(
-                      leading: Icon(Icons.arrow_upward, color: Colors.blue),
-                      title: Text(Language.get('moveUp')),
-                    ),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'down',
-                    child: ListTile(
-                      leading: Icon(Icons.arrow_downward, color: Colors.blue),
-                      title: Text(Language.get('moveDown')),
-                    ),
-                  ),
-                  if (!isFolder)
-                    PopupMenuItem<String>(
-                      value: 'download',
-                      child: ListTile(
-                        leading: Icon(Icons.download, color: Colors.green),
-                        title: Text(Language.get('download')),
+            if (body != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                Language.get(body),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: colors.onSurfaceVariant),
+              ),
+            ],
+            if (button != null) ...[const SizedBox(height: 20), button],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Açık klasörün yolu. Her adım tıklanabilir ve üzerine öğe bırakılabilir.
+class _Breadcrumbs extends StatelessWidget {
+  final List<String> path;
+  final ValueChanged<List<String>> onOpen;
+  final void Function(FileEntry entry, List<String> folder) onDrop;
+
+  const _Breadcrumbs({required this.path, required this.onOpen, required this.onDrop});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerLeft,
+      // Uzun yolda açık klasör görünür kalsın diye sağa yaslı kayar.
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        reverse: true,
+        child: Row(
+          children: [
+            for (int depth = 0; depth <= path.length; depth++) ...[
+              if (depth > 0) Icon(Icons.chevron_right, size: 20, color: colors.onSurfaceVariant),
+              _DropTarget(
+                folder: path.sublist(0, depth),
+                onDrop: onDrop,
+                builder:
+                    (highlighted) => TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 36),
+                        foregroundColor:
+                            depth == path.length ? colors.onSurface : colors.onSurfaceVariant,
+                        backgroundColor:
+                            highlighted ? colors.primary.withValues(alpha: 0.16) : null,
+                        textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                      ),
+                      onPressed: () => onOpen(path.sublist(0, depth)),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 240),
+                        child: Text(
+                          depth == 0 ? Language.get('myFiles') : path[depth - 1],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                  if (!isFolder)
-                    PopupMenuItem<String>(
-                      value: 'share',
-                      child: ListTile(
-                        leading: Icon(Icons.share, color: Colors.deepPurple),
-                        title: Text(Language.get('share')),
-                      ),
-                    ),
-                  PopupMenuItem<String>(
-                    value: 'rename',
-                    child: ListTile(
-                      leading: Icon(Icons.edit, color: Colors.orange),
-                      title: Text(Language.get('rename')),
-                    ),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'delete',
-                    child: ListTile(
-                      leading: Icon(Icons.delete, color: Colors.red),
-                      title: Text(Language.get('delete')),
-                    ),
-                  ),
-                ],
-          ),
-        ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Sürüklenen öğeyi [folder] klasörüne taşır. Öğe zaten oradaysa, klasörün
+/// kendisiyse veya [folder] null ise bırakmayı kabul etmez.
+class _DropTarget extends StatelessWidget {
+  final List<String>? folder;
+  final void Function(FileEntry entry, List<String> folder) onDrop;
+  final Widget Function(bool highlighted) builder;
+
+  const _DropTarget({required this.folder, required this.onDrop, required this.builder});
+
+  @override
+  Widget build(BuildContext context) {
+    final target = folder?.join('/');
+    return DragTarget<FileEntry>(
+      onWillAcceptWithDetails:
+          (details) =>
+              target != null &&
+              target != details.data.folder.join('/') &&
+              target != details.data.path.join('/'),
+      onAcceptWithDetails: (details) => onDrop(details.data, folder!),
+      builder: (context, candidates, _) => builder(candidates.isNotEmpty),
+    );
+  }
+}
+
+class _DragLabel extends StatelessWidget {
+  final FileEntry entry;
+  const _DragLabel(this.entry);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerHigh,
+      elevation: 6,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 280),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(entry.icon, size: 20, color: colors.primary),
+            const SizedBox(width: 10),
+            Flexible(child: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
       ),
     );
   }

@@ -99,6 +99,10 @@ class Logger {
     await instance._init();
   }
 
+  /// Testler gerçek günlük dosyasına yazmasın diye dosya çıktısını kapatır.
+  @visibleForTesting
+  static void disableFileOutput() => instance._isInitialized = true;
+
   Future<void> _init() async {
     if (_isInitialized) return;
 

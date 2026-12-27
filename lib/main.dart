@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:theme_mode_builder/theme_mode_builder.dart';
-import 'package:discord_storage/screens/main/screen.dart';
+import 'package:discord_storage/screens/shell.dart';
+import 'package:discord_storage/theme.dart';
+import 'package:discord_storage/services/android_platform.dart';
 import 'package:discord_storage/services/logger_service.dart';
 import 'package:discord_storage/services/notification_service.dart';
 import 'package:discord_storage/services/localization_service.dart';
@@ -22,7 +24,10 @@ void main(List<String> args) async {
   }
 
   // Paylaşım linki ile açılmışsa messageId'yi ayıkla
-  final String? initialMessageId = ProtocolService.parseMessageIdFromArgs(args);
+  final String? initialMessageId =
+      Platform.isAndroid
+          ? ProtocolService.parseMessageId(await AndroidPlatform.openedLink() ?? '')
+          : ProtocolService.parseMessageIdFromArgs(args);
   if (initialMessageId != null) {
     Logger.info('Initial message ID from deep link: $initialMessageId');
   }
@@ -55,19 +60,9 @@ class DiscordStorageState extends State<DiscordStorage> {
           debugShowCheckedModeBanner: false,
           title: "DiscordStorage",
           themeMode: themeMode,
-          theme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(
-              brightness: Brightness.light,
-              seedColor: Colors.deepPurple,
-            ),
-          ),
-          darkTheme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(
-              brightness: Brightness.dark,
-              seedColor: Colors.deepPurple,
-            ),
-          ),
-          home: DiscordStorageLobi(initialMessageId: widget.initialMessageId),
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          home: AppShell(initialMessageId: widget.initialMessageId),
         );
       },
     );

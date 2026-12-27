@@ -5,6 +5,7 @@ import 'package:discord_storage/services/logger_service.dart';
 import 'package:discord_storage/services/discord_service.dart';
 import 'package:discord_storage/services/notification_service.dart';
 import 'package:discord_storage/services/localization_service.dart';
+import 'package:discord_storage/services/transfers.dart';
 import 'package:discord_storage/services/upload_service.dart';
 
 class LinkGenerator {
@@ -12,17 +13,12 @@ class LinkGenerator {
   final NotificationService notificationService = NotificationService.instance;
   final FileUploader _fileUploader = FileUploader();
 
-  Future<String?> generateShareLinkFromFile(String filePath) async {
+  Future<String?> generateShareLinkFromFile(String filePath, {ProgressCallback? onProgress}) async {
     Logger.info('Creating share link from file...');
-
-    final int notificationId = 100;
-    final Stopwatch stopwatch = Stopwatch();
-    stopwatch.start();
 
     final file = File(filePath);
     if (!await file.exists()) {
       Logger.error('Error: Target file not found!');
-      stopwatch.stop();
       return null;
     }
 
@@ -43,14 +39,6 @@ class LinkGenerator {
       final fileName = lines[1];
       final hash = lines[2];
 
-      await notificationService.showProgressNotification(
-        id: notificationId,
-        current: 0,
-        total: totalParts,
-        fileName: fileName,
-        operation: Language.get('creatingShareLink'),
-      );
-
       final buffer = StringBuffer();
       buffer.writeln(totalParts);
       buffer.writeln(fileName);
@@ -60,7 +48,6 @@ class LinkGenerator {
       final totalOperations = linkLines.length;
 
       for (var i = 0; i < totalOperations; i++) {
-        final currentProgress = i + 1;
         try {
           final jsonObj = jsonDecode(linkLines[i]);
           final partNo = jsonObj['partNo'];
@@ -73,13 +60,7 @@ class LinkGenerator {
           final partInfo = {'partNo': partNo, 'partUrl': url};
           buffer.writeln(jsonEncode(partInfo));
 
-          _updateProgressNotification(
-            notificationId,
-            currentProgress,
-            totalOperations,
-            fileName,
-            stopwatch,
-          );
+          onProgress?.call('creatingShareLink', done: i + 1, total: totalOperations);
         } catch (e) {
           Logger.error('Link parsing error: ${linkLines[i]} | Error: $e');
           // We choose to continue on error, but can also stop or notify.
@@ -100,39 +81,8 @@ class LinkGenerator {
       return fileUrl;
     } catch (e) {
       Logger.error('An unexpected error occurred: $e');
-      await notificationService.showErrorNotification(
-        'Error Occurred',
-        Language.get('linkGenerationFailed'),
-        details: 'There was a problem retrieving file URLs.',
-      );
+      await notificationService.showErrorNotification('DiscordStorage', Language.get('shareError'));
       return null;
-    } finally {
-      stopwatch.stop();
     }
-  }
-
-  void _updateProgressNotification(
-    int notificationId,
-    int current,
-    int total,
-    String fileName,
-    Stopwatch stopwatch,
-  ) async {
-    Duration? estimatedTime;
-    if (stopwatch.elapsedMilliseconds > 500) {
-      final avgTimePerLink = stopwatch.elapsedMilliseconds / current;
-      final remainingLinks = total - current;
-      final estimatedMilliseconds = remainingLinks * avgTimePerLink;
-      estimatedTime = Duration(milliseconds: estimatedMilliseconds.round());
-    }
-
-    await notificationService.showProgressNotification(
-      id: notificationId,
-      current: current,
-      total: total,
-      fileName: fileName,
-      operation: Language.get('creatingShareLink'),
-      estimatedTime: estimatedTime,
-    );
   }
 }
