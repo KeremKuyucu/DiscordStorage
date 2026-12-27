@@ -45,7 +45,7 @@
 
 **DiscordStorage** is an open-source Flutter application for Windows and Android. It treats a private channel on your Discord server as an object store, layered under a familiar folder-and-file interface.
 
-Files up to Discord's standard 20 MB upload limit are sent as they are, in a single message. Larger files are sliced into ~20 MB binary chunks (`20,961,280` bytes), uploaded by your Discord bot to one shared channel, and tracked via manifest files. When you download a file, DiscordStorage resolves fresh CDN attachment URLs through the Discord Bot API, downloads and merges the segments into your `Downloads` folder, and verifies bit-level integrity with a streaming **SHA-256** checksum.
+Files up to Discord's standard 20 MB upload limit are sent in a single message, with `.bin` added to the name on Discord so that Discord does not strip metadata such as EXIF from images. Larger files are sliced into ~20 MB binary chunks (`20,961,280` bytes), uploaded by your Discord bot to one shared channel, and tracked via manifest files. When you download a file, DiscordStorage resolves fresh CDN attachment URLs through the Discord Bot API, downloads and merges the segments into your `Downloads` folder, and verifies bit-level integrity with a streaming **SHA-256** checksum.
 
 > [!NOTE]
 > On Android, keep the app open while a transfer is running: uploads and downloads do not continue in the background yet. If the app is closed during an upload, pick the same file again to continue where it stopped.

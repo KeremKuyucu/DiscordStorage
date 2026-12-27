@@ -263,7 +263,11 @@ class FakeDiscord {
       final header = section.substring(0, split);
       final body = latin1.encode(section.substring(split + 4, section.length - 2));
       if (header.contains('name="content"')) content = utf8.decode(body);
-      if (header.contains('name="files[0]"') || header.contains('name="file"')) file = body;
+      if (header.contains('name="files[0]"') || header.contains('name="file"')) {
+        // Discord resimlerin EXIF gibi bilgilerini siler.
+        final isImage = RegExp(r'filename="[^"]*\.(jpe?g|png|webp)"', caseSensitive: false);
+        file = isImage.hasMatch(header) ? body.sublist(1) : body;
+      }
     }
     return (content, file);
   }

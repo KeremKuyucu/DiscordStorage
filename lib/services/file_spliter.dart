@@ -124,6 +124,9 @@ class Filespliter {
         channelId,
         file.path,
         content: StoredFileService.singleFileContent(fileName, fileSize, hash),
+        // Discord resim olarak tanıdığı dosyaların EXIF gibi bilgilerini siler;
+        // inen dosya yüklenenle aynı olmaz. Asıl ad mesajın metnindedir.
+        fileName: '$fileName.bin',
       );
       // Dosyanın daha büyük bir halinden yarım kalmış ilerleme kaydı
       if (await linksFile.exists()) await _deleteQuietly(linksFile);

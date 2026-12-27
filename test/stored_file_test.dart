@@ -127,6 +127,13 @@ void main() {
     expect(discord.channels, hasLength(count - 1));
   });
 
+  test('resim yüklendiği gibi iner', () async {
+    for (final (name, text) in [('foto.jpg', 'resim'), ('Ekran.PNG', 'parçalara bölünen resim')]) {
+      final file = await upload(name, text);
+      expect(await download(file, name), text);
+    }
+  });
+
   test('paylaşım bütün parçaların linkini içerir', () async {
     final file = await upload('a.txt', 'birinci dosyanın içeriği');
     final url = await discord.run(

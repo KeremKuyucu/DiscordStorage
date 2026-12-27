@@ -53,13 +53,19 @@ class DiscordClient {
     });
   }
 
-  /// Dosyayı kanala yükler ve oluşan mesajın kimliklerini döndürür.
-  Future<SentMessage> sendFile(String channelId, String filePath, {String content = ''}) async {
+  /// Dosyayı kanala yükler ve oluşan mesajın kimliklerini döndürür. [fileName]
+  /// verilmezse dosya Discord'da kendi adıyla görünür.
+  Future<SentMessage> sendFile(
+    String channelId,
+    String filePath, {
+    String content = '',
+    String? fileName,
+  }) async {
     Logger.info('Uploading file: $filePath');
     final message = await _sendAttachment(
       channelId,
       content,
-      () => http.MultipartFile.fromPath('files[0]', filePath),
+      () => http.MultipartFile.fromPath('files[0]', filePath, filename: fileName),
     );
     Logger.info('File uploaded successfully: $filePath');
     return message;
