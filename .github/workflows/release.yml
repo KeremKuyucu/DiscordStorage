@@ -7,7 +7,8 @@
 #
 # Jobs:
 #   windows  – Windows build + Inno Setup + code sign (windows-latest)
-#   release  – GitHub Release creation with signed installer (ubuntu-latest)
+#   android  – Signed release APKs (ubuntu-latest)
+#   release  – GitHub Release creation with installer and APKs (ubuntu-latest)
 # ============================================================
 
 name: DiscordStorage Release
@@ -238,12 +239,204 @@ jobs:
           retention-days: 30
 
   # ============================================================
+  # JOB: android
+  # ============================================================
+  android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── Checkout ──────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── Flutter SDK ───────────────────────────────────────
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+
+      # ── Java 17 (required for Android build) ──────────────
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # ── Pre-install Android NDK (retry on corrupt zip download) ──
+      - name: Pre-install Android NDK 28.2
+        run: |
+          NDK_VERSION="28.2.13676358"
+          NDK_DIR="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [ ! -d "$NDK_DIR" ] || [ ! -f "$NDK_DIR/source.properties" ]; then
+            for attempt in 1 2 3; do
+              echo "Installing NDK $NDK_VERSION (attempt $attempt)..."
+              rm -rf "$NDK_DIR" "$ANDROID_HOME/.temp"
+              if yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"; then
+                echo "NDK $NDK_VERSION installed successfully."
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "::error::Failed to install NDK $NDK_VERSION after 3 attempts."
+                exit 1
+              fi
+              sleep 10
+            done
+          fi
+
+      # ── Set up Gradle cache ───────────────────────────────
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # ── Gradle Maven Central & Flutter mirror (avoids HTTP 429 on shared CI runners) ─
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          GRADLE_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "$GRADLE_HOME_DIR/init.d"
+          cat <<'EOF' > "$GRADLE_HOME_DIR/init.d/maven-mirror.gradle"
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+          import org.gradle.api.initialization.resolve.RepositoriesMode
+
+          def googleMirrorUrl = URI.create("https://maven-central.storage-download.googleapis.com/maven2/")
+          def flutterRepoUrl = URI.create("https://storage.googleapis.com/download.flutter.io")
+          def allowProjectRepos = true
+
+          def rewriteAndPrependMirrors = { repos ->
+              // Mevcut Maven Central (repo.maven.apache.org) depolarını doğrudan Google mirror'ına çevir
+              repos.withType(MavenArtifactRepository).all { repo ->
+                  def urlStr = repo.url.toString()
+                  if (urlStr.contains("repo.maven.apache.org") || urlStr.contains("repo1.maven.org")) {
+                      repo.url = googleMirrorUrl
+                  }
+              }
+
+              // Flutter engine paketleri için resmi Google deposunu başa ekle
+              if (repos.findByName("FlutterDownloadRepo") == null) {
+                  def flutterRepo = repos.maven {
+                      name = "FlutterDownloadRepo"
+                      url = flutterRepoUrl
+                  }
+                  repos.remove(flutterRepo)
+                  repos.addFirst(flutterRepo)
+              }
+
+              // Google Maven Central mirror'ını en başa ekle
+              if (repos.findByName("GoogleMavenCentralMirror") == null) {
+                  def mirror = repos.maven {
+                      name = "GoogleMavenCentralMirror"
+                      url = googleMirrorUrl
+                  }
+                  repos.remove(mirror)
+                  repos.addFirst(mirror)
+              }
+          }
+
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven {
+                      name = "GoogleMavenCentralMirror"
+                      url = googleMirrorUrl
+                  }
+                  maven {
+                      name = "FlutterDownloadRepo"
+                      url = flutterRepoUrl
+                  }
+                  google()
+                  gradlePluginPortal()
+              }
+          }
+
+          gradle.settingsEvaluated { settings ->
+              def drm = settings.dependencyResolutionManagement
+              def mode = drm.repositoriesMode.get()
+              allowProjectRepos = (mode == RepositoriesMode.PREFER_PROJECT)
+              if (!allowProjectRepos || !drm.repositories.isEmpty()) {
+                  rewriteAndPrependMirrors(drm.repositories)
+              }
+          }
+
+          gradle.beforeProject { project ->
+              rewriteAndPrependMirrors(project.buildscript.repositories)
+          }
+
+          gradle.afterProject { project ->
+              if (allowProjectRepos) {
+                  rewriteAndPrependMirrors(project.repositories)
+              }
+          }
+          EOF
+          echo "Configured Gradle Maven Central & Flutter mirrors at $GRADLE_HOME_DIR/init.d/maven-mirror.gradle"
+
+      # ── Android Signing – Keystore ─────────────────────────
+      # ANDROID_KEYSTORE_BASE64: base64-encoded .jks file (GitHub Secret)
+      # android/key.properties: read by android/app/build.gradle.kts
+      - name: Set up Android signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEY_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for var in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Android signing variable $var is missing or empty."
+              exit 1
+            fi
+          done
+
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/keystore.jks
+
+          if [ ! -s android/app/keystore.jks ]; then
+            echo "::error::Decoded android/app/keystore.jks is missing or empty."
+            exit 1
+          fi
+
+          printf 'storeFile=../app/keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+
+          echo "Keystore configured."
+
+      # ── Dependencies ──────────────────────────────────────
+      - name: Flutter pub get
+        run: flutter pub get
+
+      # ── Build APKs (universal + split per ABI) ────────────
+      # The build number must grow with every release, or Android refuses the update.
+      - name: Build release APKs
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //' | sed 's/+.*//' | tr -d '[:space:]')
+          BUILD_NUMBER=$((100 + GITHUB_RUN_NUMBER))
+          mkdir -p release-apk
+          flutter build apk --release --build-number="$BUILD_NUMBER"
+          cp build/app/outputs/flutter-apk/app-release.apk "release-apk/DiscordStorage_${VERSION}_universal.apk"
+          flutter build apk --release --split-per-abi --build-number="$BUILD_NUMBER"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "build/app/outputs/flutter-apk/app-${abi}-release.apk" "release-apk/DiscordStorage_${VERSION}_${abi}.apk"
+          done
+
+      # ── Clean up signing files ────────────────────────────
+      - name: Remove keystore and key.properties
+        if: always()
+        run: |
+          rm -f android/app/keystore.jks
+          rm -f android/key.properties
+
+      # ── Upload APK artifacts ──────────────────────────────
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: release-apk/*.apk
+          retention-days: 30
+
+  # ============================================================
   # JOB: release
   # ============================================================
   release:
     name: GitHub Release
     runs-on: ubuntu-latest
-    needs: [windows]
+    needs: [windows, android]
     if: >
       github.event_name == 'push' ||
       github.event.inputs.create_github_release == 'true'
@@ -310,6 +503,13 @@ jobs:
           name: windows-installer-${{ needs.windows.outputs.version }}
           path: release-assets/
 
+      # ── Download Android APK artifacts ────────────────────
+      - name: Download Android APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: release-assets/
+
       # ── Create GitHub Release ─────────────────────────────
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -320,8 +520,11 @@ jobs:
           body: ${{ steps.meta.outputs.has_notes != 'true' && format('DiscordStorage {0} – automated release.', steps.meta.outputs.tag) || '' }}
           files: |
             release-assets/*.exe
+            release-assets/*.apk
           draft: false
-          prerelease: ${{ contains(needs.windows.outputs.version, 'beta') || contains(needs.windows.outputs.version, 'alpha') }}
+          # v0.5.0-beta's Update button opens releases/latest, which skips pre-releases.
+          prerelease: false
+          make_latest: true
           generate_release_notes: ${{ steps.meta.outputs.has_notes != 'true' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
