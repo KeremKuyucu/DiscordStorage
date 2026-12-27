@@ -126,6 +126,18 @@ jobs:
           echo "installer_name=$($installer.Name)" >> $env:GITHUB_OUTPUT
           echo "installer_path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
 
+      # ── Install it on the runner and check the files ──────
+      - name: Check installer contents
+        shell: pwsh
+        run: |
+          $dir = "${{ runner.temp }}\installed"
+          $setup = Start-Process "${{ env.INSTALLER_PATH }}" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/DIR=`"$dir`"" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed (ExitCode=$($setup.ExitCode))" }
+          foreach ($file in "discordstorage.exe", "flutter_windows.dll", "data\app.so", "data\flutter_assets\assets\lang\en.json") {
+            if (-not (Test-Path "$dir\$file")) { throw "Missing from the installer: $file" }
+          }
+          Write-Host "Installed files: $((Get-ChildItem $dir -Recurse -File).Count)"
+
       # ── Write PFX certificate from secret ─────────────────
       - name: Write PFX certificate
         if: ${{ env.WINDOWS_PFX_BASE64 != '' }}

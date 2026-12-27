@@ -31,8 +31,12 @@
 #ifndef OutputDir
   #define OutputDir ProjectRoot + "\installers"
 #endif
-#ifndef SourcePath
-  #define SourcePath ProjectRoot + "\build\windows\x64\runner\Release"
+; Inno Setup'ın kendi SourcePath değişkeni bu betiğin klasörüdür; o ad kullanılmaz.
+#ifndef BuildDir
+  #define BuildDir ProjectRoot + "\build\windows\x64\runner\Release"
+#endif
+#if !FileExists(BuildDir + "\" + AppExeName)
+  #error discordstorage.exe not found. Run "flutter build windows --release" first.
 #endif
 #ifndef LogoFile
   #define LogoFile ProjectRoot + "\assets\logo.ico"
@@ -64,7 +68,7 @@ Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "{#SourcePath}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#LogoFile}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Tasks]
