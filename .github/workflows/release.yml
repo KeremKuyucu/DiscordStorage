@@ -136,7 +136,14 @@ jobs:
           foreach ($file in "discordstorage.exe", "flutter_windows.dll", "data\app.so", "data\flutter_assets\assets\lang\en.json") {
             if (-not (Test-Path "$dir\$file")) { throw "Missing from the installer: $file" }
           }
-          Write-Host "Installed files: $((Get-ChildItem $dir -Recurse -File).Count)"
+          $stamp = (Get-Item "$dir\discordstorage.exe").VersionInfo.ProductVersion
+          if ($stamp -ne "${{ steps.version.outputs.version }}") { throw "The app says $stamp, pubspec.yaml says ${{ steps.version.outputs.version }}" }
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\DiscordStorage.lnk"
+          if (-not (Test-Path $link)) { throw "Missing Start menu shortcut" }
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          if ($shortcut.TargetPath -ne "$dir\discordstorage.exe") { throw "The shortcut opens $($shortcut.TargetPath)" }
+          if (-not (Test-Path ($shortcut.IconLocation -replace ',\d+$', ''))) { throw "Missing icon: $($shortcut.IconLocation)" }
+          Write-Host "Installed files: $((Get-ChildItem $dir -Recurse -File).Count) | version $stamp | icon $($shortcut.IconLocation)"
 
       # ── Write PFX certificate from secret ─────────────────
       - name: Write PFX certificate

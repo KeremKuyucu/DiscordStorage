@@ -2,7 +2,8 @@
 
     python tool/build_logo.py     # -> assets/logo.png, assets/logo.ico,
                                   #    windows/runner/resources/app_icon.ico,
-                                  #    android/.../mipmap-xxxhdpi/ic_launcher_*.png
+                                  #    android/.../mipmap-xxxhdpi/ic_launcher_*.png,
+                                  #    .github/installer/*.bmp
 
 Gereken: Pillow.
 """
@@ -64,6 +65,20 @@ def logo(arrow=True):
     return image
 
 
+def installer(full):
+    """Windows kurulum penceresinin resimleri; ölçüler Inno Setup'ın %250 ve %200 boyutları."""
+    folder = ROOT / ".github/installer"
+    folder.mkdir(exist_ok=True)
+    small = Image.new("RGB", (138, 140), "white")
+    icon = full.resize((130, 130), Image.LANCZOS)
+    small.paste(icon, (4, 5), icon)
+    small.save(folder / "logo.bmp")
+    banner = background(628).resize((328, 628))
+    mark = symbol(True).resize((300, 300), Image.LANCZOS)
+    banner.paste((255, 255, 255), (14, 150), mark)
+    banner.save(folder / "banner.bmp")
+
+
 def main():
     full, simple = logo(), logo(arrow=False)
     full.resize((512, 512), Image.LANCZOS).save(ROOT / "assets/logo.png", optimize=True)
@@ -79,6 +94,7 @@ def main():
     foreground = Image.new("RGBA", (432, 432), (255, 255, 255, 0))
     foreground.putalpha(mask)
     foreground.save(android / "ic_launcher_foreground.png", optimize=True)
+    installer(full)
     print("hazır: assets/logo.png, assets/logo.ico, windows/runner/resources/app_icon.ico")
 
 
