@@ -35,7 +35,7 @@ android {
         if (keyFile.exists()) {
             val properties = Properties().apply { keyFile.inputStream().use { load(it) } }
             create("release") {
-                storeFile = rootProject.file(properties.getProperty("storeFile"))
+                storeFile = file(properties.getProperty("storeFile"))
                 storePassword = properties.getProperty("storePassword")
                 keyAlias = properties.getProperty("keyAlias")
                 keyPassword = properties.getProperty("keyPassword")
