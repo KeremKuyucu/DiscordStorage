@@ -42,7 +42,7 @@
   "verifySuccessTitle": "Success",
   "verifySuccessBody": "File verified successfully.",
   "hashMismatchTitle": "Hash Mismatch",
-  "hashMismatchBody": "File hash does not match, the file may be corrupted.",
+  "hashMismatchBody": "The file was saved, but it is not identical to the uploaded one.",
 
   "files": "Files",
   "settings": "Settings",
@@ -73,7 +73,7 @@
   "uploadInterrupted": "The upload did not finish. Retrying continues where it left off.",
   "uploadChannelFailed": "The upload channel is not available. Check your internet connection; the category may also be full (50 channels at most).",
   "uploadEmptyFile": "Empty files cannot be uploaded.",
-  "downloadIncomplete": "File could not be downloaded: parts are missing or the file is corrupted.",
+  "downloadIncomplete": "The file could not be downloaded completely. Try again to download only the missing parts.",
   "moveNameConflict": "was not moved: the target folder already has an item with this name.",
   "initializationError": "Initialization error",
   "createFolderError": "Folder creation error",

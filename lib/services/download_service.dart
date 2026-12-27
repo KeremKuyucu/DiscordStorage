@@ -1,41 +1,51 @@
 import 'dart:io';
-import 'package:discord_storage/services/path_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:discord_storage/services/logger_service.dart';
 import 'dart:convert';
 
 class FileDownloader {
-  /// Verilen URL'den dosyayı indirir.
-  ///
-  /// Döndürülen değer:
-  ///  - Başarılıysa: indirilen gerçek byte sayısı (>= 0)
-  ///  - Hata durumunda: -1
-  ///
-  /// Not: Eski sürüm başarıda 0, hatada 1 döndürüyordu. Bu hatalıydı;
-  /// file_merger.dart `downloadedBytes < 0` ile hata kontrolü yapıyor, dolayısıyla
-  /// 1 döndürüldüğünde hata yakalanmıyordu. Ayrıca hız hesabı için gerçek
-  /// byte sayısına ihtiyaç var.
-  Future<int> fileDownload(String url, String fileName) async {
+  static const int _maxAttempts = 4;
+
+  /// Bu süre boyunca hiç veri gelmezse bağlantı kopmuş sayılır.
+  static const Duration _timeout = Duration(seconds: 30);
+
+  /// İlk tekrar denemeden önceki bekleme; her denemede iki katına çıkar.
+  final Duration retryDelay;
+
+  FileDownloader({this.retryDelay = const Duration(seconds: 1)});
+
+  /// [url] adresini [filePath] dosyasına indirir ve bayt sayısını döndürür. Ağ ve
+  /// sunucu hatalarında tekrar dener; indiremezse -1 döndürür.
+  Future<int> fileDownload(String url, String filePath) async {
     Logger.info('Downloading file: $url');
-    try {
-      var response = await http.get(Uri.parse(url));
-      if (response.statusCode == 200) {
-        await File(fileName).writeAsBytes(response.bodyBytes);
-        Logger.info('File downloaded successfully: $fileName (${response.bodyBytes.length} bytes)');
-        return response.bodyBytes.length; // gerçek byte sayısı
-      } else {
-        Logger.error('Download failed, status code: ${response.statusCode}');
-        return -1; // hata göstergesi
+    final file = File(filePath);
+    for (int attempt = 1; ; attempt++) {
+      bool retryable = true;
+      final client = http.Client();
+      try {
+        final response = await client.send(http.Request('GET', Uri.parse(url))).timeout(_timeout);
+        final status = response.statusCode;
+        if (status == 200) {
+          await response.stream.timeout(_timeout).pipe(file.openWrite());
+          final size = await file.length();
+          Logger.info('File downloaded successfully: $filePath ($size bytes)');
+          return size;
+        }
+        Logger.error('Download failed, status code: $status');
+        retryable = status == 429 || status >= 500;
+      } catch (e) {
+        Logger.error('Error downloading file: $e');
+      } finally {
+        client.close();
       }
-    } catch (e) {
-      Logger.error('Error downloading file: $e');
-      return -1; // hata göstergesi
+      if (!retryable || attempt == _maxAttempts) return -1;
+      await Future.delayed(retryDelay * (1 << (attempt - 1)));
     }
   }
 
-  final PathHelper pathHelper = PathHelper();
-
-  Future<String?> sharedFileDownload(String messageId) async {
+  /// Paylaşımın link listesini geçici bir klasöre indirir; klasörü silmek
+  /// çağırana aittir. Alınamazsa null döner.
+  Future<File?> sharedFileDownload(String messageId) async {
     final String baseUrl =
         'https://discordstorage-share.vercel.app/api/download/';
 
@@ -62,14 +72,8 @@ class FileDownloader {
               .where((line) => line.isNotEmpty)
               .toList();
 
-      final directory = await pathHelper.getDownloadsDirectoryPath();
-      final filePath = '$directory/${PathHelper.safeFileName(messageId)}.txt';
-
-      final file = File(filePath);
-      await file.writeAsString(lines.join('\n'));
-
-      Logger.info('File downloaded and saved: $filePath');
-      return filePath;
+      final directory = await Directory.systemTemp.createTemp('discordstorage_');
+      return await File('${directory.path}/links.bin').writeAsString(lines.join('\n'));
     } catch (e, stack) {
       Logger.error('File download error: $e\n$stack');
       return null;

@@ -117,6 +117,8 @@ class PreviewService {
       final file = await File(path).rename(_fileIn(directory, node['id']).path);
       await refresh();
       return file;
+    } on HashMismatchException catch (e) {
+      throw DiscordException('$e');
     } finally {
       await _deleteQuietly(temp);
     }

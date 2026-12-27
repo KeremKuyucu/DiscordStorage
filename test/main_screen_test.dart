@@ -27,8 +27,8 @@ void main() {
 
   tearDown(() => cache.deleteSync(recursive: true));
 
-  Future<void> settle(WidgetTester tester) async {
-    for (int i = 0; i < 10; i++) {
+  Future<void> settle(WidgetTester tester, {int rounds = 10}) async {
+    for (int i = 0; i < rounds; i++) {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -183,13 +183,13 @@ void main() {
       await tester.tap(find.text('paylaşılan.txt'), buttons: kSecondaryButton);
       await settle(tester);
       await tester.tap(find.text('[share]'));
-      await settle(tester);
+      await settle(tester, rounds: 30);
       expect(find.textContaining('[shareError]'), findsOneWidget);
       expect(find.text('[shareLinkReady]'), findsNothing);
 
       discord.unreadable.clear();
       await tester.tap(find.text('[retry]'));
-      await settle(tester);
+      await settle(tester, rounds: 30);
       expect(find.text('[shareLinkReady]'), findsOneWidget);
       expect(find.text('https://discordstorage-share.vercel.app/9001'), findsOneWidget);
     });

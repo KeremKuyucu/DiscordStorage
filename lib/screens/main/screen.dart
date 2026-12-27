@@ -257,17 +257,19 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   void _download(FileEntry entry) {
-    _transfers.run(TransferKind.download, entry.name, (transfer) async {
-      transfer.outputPath = await _storedFiles.withManifest(
-        entry.node,
-        (manifest) => FileMerger().mergeFiles(
-          manifest.path,
-          false,
-          saveAs: entry.name,
-          onProgress: transfer.report,
+    _transfers.run(TransferKind.download, entry.name, (transfer) {
+      return _saveToDownloads(
+        transfer,
+        () => _storedFiles.withManifest(
+          entry.node,
+          (manifest) => FileMerger().mergeFiles(
+            manifest.path,
+            false,
+            saveAs: entry.name,
+            onProgress: transfer.report,
+          ),
         ),
       );
-      return transfer.outputPath == null ? Language.get('downloadIncomplete') : null;
     });
   }
 
@@ -275,13 +277,24 @@ class _FilesScreenState extends State<FilesScreen> {
     _transfers.run(TransferKind.download, messageId, (transfer) async {
       final manifest = await FileDownloader().sharedFileDownload(messageId);
       if (manifest == null) return Language.get('fileCreationFailed');
-      transfer.outputPath = await FileMerger().mergeFiles(
-        manifest,
-        true,
-        onProgress: transfer.report,
-      );
-      return transfer.outputPath == null ? Language.get('downloadIncomplete') : null;
+      try {
+        return await _saveToDownloads(
+          transfer,
+          () => FileMerger().mergeFiles(manifest.path, true, onProgress: transfer.report),
+        );
+      } finally {
+        await manifest.parent.delete(recursive: true);
+      }
     });
+  }
+
+  Future<String?> _saveToDownloads(Transfer transfer, Future<String?> Function() merge) async {
+    try {
+      transfer.outputPath = await merge();
+    } on HashMismatchException {
+      return Language.get('hashMismatchBody');
+    }
+    return transfer.outputPath == null ? Language.get('downloadIncomplete') : null;
   }
 
   Future<void> _share(FileEntry entry) async {

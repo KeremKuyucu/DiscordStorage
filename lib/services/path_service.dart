@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
 import 'package:discord_storage/services/logger_service.dart';
 
 class PathHelper {
@@ -24,6 +24,16 @@ class PathHelper {
     return _reservedName.hasMatch(safe) ? '_$safe' : safe;
   }
 
+  /// [name] dosyasının [directory] içindeki yolu. Aynı adlı dosya varsa ezilmesin
+  /// diye ada numara ekler: `foto (1).jpg`, `foto (2).jpg`.
+  static String freePath(String directory, String name) {
+    String path = p.join(directory, name);
+    for (int i = 1; FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound; i++) {
+      path = p.join(directory, '${p.basenameWithoutExtension(name)} ($i)${p.extension(name)}');
+    }
+    return path;
+  }
+
   Future<String?> _getWindowsDownloadsPath() async {
     Logger.info('Reading Windows user profile...');
     final userProfile = Platform.environment['USERPROFILE'];
@@ -36,8 +46,8 @@ class PathHelper {
     return null;
   }
 
-  /// İndirilenler klasörü. Android'de oraya doğrudan yazılamaz; dosya önce
-  /// uygulamanın kendi klasöründe hazırlanır, sonra AndroidPlatform ile taşınır.
+  /// İndirilenler klasörü. Android'de oraya doğrudan yazılamaz; dosyalar
+  /// AndroidPlatform ile taşınır.
   Future<String> getDownloadsDirectoryPath() async {
     Logger.info('Searching Downloads directory...');
 
@@ -46,10 +56,7 @@ class PathHelper {
       throw UnsupportedError("Web platform is not supported.");
     }
 
-    if (Platform.isAndroid) {
-      final cache = await getApplicationCacheDirectory();
-      return (await Directory('${cache.path}/downloads').create(recursive: true)).path;
-    } else if (Platform.isWindows) {
+    if (Platform.isWindows) {
       Logger.info('Windows platform detected.');
       final downloadsPath = await _getWindowsDownloadsPath();
       if (downloadsPath != null) {

@@ -62,6 +62,7 @@ void main() {
         file,
         (manifest) => FileMerger(
           pathHelper: _TestPaths('${dir.path}/Downloads'),
+          workDirectory: Directory('${dir.path}/work'),
         ).mergeFiles(manifest.path, false, saveAs: saveAs),
       ),
     );

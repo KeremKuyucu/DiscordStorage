@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'dart:convert';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:discord_storage/services/android_platform.dart';
 import 'package:discord_storage/services/download_service.dart';
 import 'package:discord_storage/services/file_hash_service.dart';
@@ -10,29 +12,38 @@ import 'package:discord_storage/services/logger_service.dart';
 import 'package:discord_storage/services/localization_service.dart';
 import 'package:discord_storage/services/transfers.dart';
 
-// Link sınıfını URL'i de içerecek şekilde güncelleyelim.
-class RichLink {
-  final int partNumber;
-  final String url;
+/// Dosya eksiksiz indi ama yüklenenle birebir aynı değil. Yine de kaydedilir:
+/// v0.6.3'ten önce yüklenen resimlerde yalnızca Discord'un sildiği EXIF eksiktir.
+class HashMismatchException implements Exception {
+  final String path;
+  HashMismatchException(this.path);
 
-  RichLink(this.partNumber, this.url);
+  @override
+  String toString() => 'File hash mismatch: $path';
 }
 
 class FileMerger {
-  FileDownloader downloader = FileDownloader();
   final NotificationService notificationService = NotificationService.instance;
-  final FileDownloader fileDownloader = FileDownloader();
+  final FileDownloader fileDownloader;
   final DiscordService discordService = DiscordService();
   final FileHash fileHash = FileHash();
   final PathHelper pathHelper;
 
-  FileMerger({PathHelper? pathHelper}) : pathHelper = pathHelper ?? PathHelper();
+  /// Yarım kalan indirmelerin klasörü; verilmezse uygulamanın önbelleği.
+  final Directory? workDirectory;
+
+  FileMerger({PathHelper? pathHelper, FileDownloader? downloader, this.workDirectory})
+    : pathHelper = pathHelper ?? PathHelper(),
+      fileDownloader = downloader ?? FileDownloader();
 
   /// Parçaları indirip birleştirir ve oluşan dosyanın yolunu döndürür. Dosya
-  /// eksiksiz inmediyse veya SHA-256 değeri tutmuyorsa null döner.
+  /// eksiksiz inmediyse null döner; inen parçalar saklanır ve aynı dosya yeniden
+  /// indirilince yalnızca eksikler istenir. SHA-256 değeri tutmuyorsa dosyayı
+  /// kaydedip [HashMismatchException] fırlatır.
   ///
-  /// [saveAs] verilmezse dosya ilk yüklendiği adla, [directory] verilmezse
-  /// İndirilenler klasörüne kaydedilir. [notify] sonucu Windows bildirimiyle gösterir.
+  /// [saveAs] verilmezse dosya ilk yüklendiği adla kaydedilir. [directory]
+  /// verilirse dosya doğrudan oraya yazılır, verilmezse İndirilenler klasörüne
+  /// taşınır. [notify] sonucu Windows bildirimiyle gösterir.
   Future<String?> mergeFiles(
     String filePath,
     bool sharedFile, {
@@ -43,9 +54,6 @@ class FileMerger {
   }) async {
     Logger.info('mergeFiles process started');
 
-    final Stopwatch stopwatch = Stopwatch();
-
-    // ... dosya okuma ve temel kontroller ...
     final file = File(filePath);
     if (!await file.exists()) {
       Logger.error('Link file not found: $filePath');
@@ -63,81 +71,80 @@ class FileMerger {
       return null;
     }
 
-    final downloadsDir = directory ?? await pathHelper.getDownloadsDirectoryPath();
     final targetFileName = PathHelper.safeFileName(saveAs ?? lines[1]);
-    final targetFilePath = '$downloadsDir${Platform.pathSeparator}$targetFileName';
     final expectedHash = lines[2];
 
-    Logger.info('--- Phase 1: Fetching all part URLs ---');
-    final List<RichLink> richLinks = [];
-    if (!sharedFile) {
-      for (int i = 4; i < lines.length; i++) {
-        try {
-          final jsonObj = jsonDecode(lines[i]);
-          final url = await discordService.getFileUrl(
-              jsonObj['channelId'], jsonObj['messageId']);
-          richLinks.add(RichLink(jsonObj['partNo'], url));
-          onProgress?.call('preparing', done: i - 3, total: lines.length - 4);
-        } catch (e) {
-          Logger.error('URL fetching error for line: ${lines[i]} - $e');
-          continue;
-        }
-      }
-    } else {
-      for (int i = 3; i < lines.length; i++) {
-        // ... link parse etme işlemi ...
-        try {
-          final jsonObj = jsonDecode(lines[i]);
-          richLinks.add(RichLink(jsonObj['partNo'], jsonObj['partUrl']));
-        } catch (e) {
-          continue;
-        }
+    final links = <int, Map<String, dynamic>>{};
+    for (final line in lines.skip(sharedFile ? 3 : 4)) {
+      if (line.trim().isEmpty) continue;
+      try {
+        final Map<String, dynamic> link = jsonDecode(line);
+        links[link['partNo'] as int] = link;
+      } catch (e) {
+        Logger.error('Unreadable part line: $e');
       }
     }
-
-    if (richLinks.length != totalParts) {
-      Logger.error('Missing parts: ${richLinks.length} of $totalParts found.');
+    if (links.length != totalParts) {
+      Logger.error('Missing parts: ${links.length} of $totalParts found.');
       return null;
     }
+    final partNumbers = links.keys.toList()..sort();
 
-    richLinks.sort((a, b) => a.partNumber.compareTo(b.partNumber));
-    Logger.info('Links sorted.');
+    final workDir =
+        directory == null
+            ? await _openWorkDirectory('${expectedHash}_$totalParts')
+            : Directory(directory);
+    File partFile(int partNo) => File(p.join(workDir.path, '$partNo.bin'));
+    final missing = [
+      for (final partNo in partNumbers)
+        if (!await partFile(partNo).exists()) partNo,
+    ];
+    if (missing.length < totalParts) {
+      Logger.info('Resuming download, ${totalParts - missing.length} parts already downloaded.');
+    }
 
-    // --- AŞAMA 2: DOSYALARI İNDİRME ---
-    Logger.info('--- Phase 2: Downloading all parts ---');
-    onProgress?.call('downloading', total: totalParts);
-    stopwatch.start();
-    int downloadedParts = 0;
-    final partFiles = <String>[];
-    int totalDownloadedBytes = 0;
-
-    for (final link in richLinks) {
-      final newFileName = 'part${link.partNumber}.txt';
-      final newFilePath = '$downloadsDir${Platform.pathSeparator}$newFileName';
-      partFiles.add(newFilePath);
-
-      final downloadedBytes =
-      await fileDownloader.fileDownload(link.url, newFilePath);
-      if (downloadedBytes < 0) {
-        Logger.error('Part ${link.partNumber} could not be downloaded.');
-        stopwatch.stop();
+    Logger.info('--- Phase 1: Fetching part URLs ---');
+    final urls = <int, String>{};
+    for (final partNo in missing) {
+      final link = links[partNo]!;
+      final String url =
+          sharedFile
+              ? link['partUrl']
+              : await discordService.getFileUrl(link['channelId'], link['messageId']);
+      if (url.isEmpty) {
+        Logger.error('Could not get the URL of part $partNo.');
         return null;
       }
+      urls[partNo] = url;
+      if (!sharedFile) onProgress?.call('preparing', done: urls.length, total: missing.length);
+    }
 
-      totalDownloadedBytes += downloadedBytes;
+    Logger.info('--- Phase 2: Downloading parts ---');
+    int downloadedParts = totalParts - missing.length;
+    int downloadedBytes = 0;
+    onProgress?.call('downloading', done: downloadedParts, total: totalParts);
+    final stopwatch = Stopwatch()..start();
+    for (final MapEntry(key: partNo, value: url) in urls.entries) {
+      // Yarım inen parça, tamamlanmış parçanın adını hiç almaz.
+      final unfinished = File('${partFile(partNo).path}.tmp');
+      final bytes = await fileDownloader.fileDownload(url, unfinished.path);
+      if (bytes < 0) {
+        Logger.error('Part $partNo could not be downloaded.');
+        return null;
+      }
+      await unfinished.rename(partFile(partNo).path);
+      downloadedBytes += bytes;
       downloadedParts++;
 
       double? bytesPerSecond;
       Duration? remaining;
-      if (stopwatch.elapsedMilliseconds > 500) {
-        bytesPerSecond = totalDownloadedBytes / stopwatch.elapsedMilliseconds * 1000;
-        final averagePartSize = totalDownloadedBytes / downloadedParts;
-        final remainingBytes = (totalParts - downloadedParts) * averagePartSize;
-        if (bytesPerSecond > 0) {
-          remaining = Duration(seconds: (remainingBytes / bytesPerSecond).round());
-        }
+      if (stopwatch.elapsedMilliseconds > 500 && downloadedBytes > 0) {
+        bytesPerSecond = downloadedBytes / stopwatch.elapsedMilliseconds * 1000;
+        final downloadedNow = downloadedParts - (totalParts - missing.length);
+        final remainingBytes =
+            (totalParts - downloadedParts) * (downloadedBytes / downloadedNow);
+        remaining = Duration(seconds: (remainingBytes / bytesPerSecond).round());
       }
-
       onProgress?.call(
         'downloading',
         done: downloadedParts,
@@ -146,52 +153,82 @@ class FileMerger {
         remaining: remaining,
       );
     }
-    stopwatch.stop();
 
-    // --- AŞAMA 3: DOSYALARI BİRLEŞTİRME ---
     Logger.info('--- Phase 3: Merging all parts ---');
-    final targetFile = File(targetFilePath);
-    final sink = targetFile.openWrite();
-    int mergedParts = 0;
-
-    for (final partFileName in partFiles) {
-      final partFile = File(partFileName);
-      if (await partFile.exists()) {
-        sink.add(await partFile.readAsBytes());
-        mergedParts++;
-        onProgress?.call('merging', done: mergedParts, total: totalParts);
-        await partFile.delete();
-      }
+    final merged = File(p.join(workDir.path, directory == null ? 'merged.tmp' : targetFileName));
+    await merged.writeAsBytes(const []);
+    for (final (index, partNo) in partNumbers.indexed) {
+      final part = partFile(partNo);
+      await part.openRead().pipe(merged.openWrite(mode: FileMode.append));
+      await part.delete();
+      onProgress?.call('merging', done: index + 1, total: totalParts);
     }
-    await sink.close();
 
     onProgress?.call('verifying');
-    final calculatedHash = await fileHash.getFileHash(targetFilePath);
+    final matches = await fileHash.getFileHash(merged.path) == expectedHash;
+    final savedPath =
+        directory == null ? await _moveToDownloads(merged, targetFileName) : merged.path;
+    if (directory == null) await _deleteQuietly(workDir);
 
-    if (calculatedHash != expectedHash) {
+    if (!matches) {
       Logger.error('File hash mismatch!');
       if (notify) {
         await notificationService.showNotification(
-          Language.get('hashMismatchTitle'), // "Hash Uyuşmazlığı"
-          Language.get('hashMismatchBody'), // "Dosya bozuk olabilir..."
+          Language.get('hashMismatchTitle'),
+          Language.get('hashMismatchBody'),
           playSound: true,
         );
       }
-      return null;
-    } else {
-      Logger.info('Successful File verified.');
-      final savedPath =
-          Platform.isAndroid && directory == null
-              ? await AndroidPlatform.moveToDownloads(targetFilePath, targetFileName)
-              : targetFilePath;
-      if (notify) {
-        await notificationService.showNotification(
-          Language.get('verifySuccessTitle'), // "İndirme Tamamlandı"
-          '$targetFileName ${Language.get('verifySuccessBody')}', // "... başarıyla indirildi."
-          playSound: true,
-        );
+      throw HashMismatchException(savedPath);
+    }
+    Logger.info('Successful File verified.');
+    if (notify) {
+      await notificationService.showNotification(
+        Language.get('verifySuccessTitle'),
+        '$targetFileName ${Language.get('verifySuccessBody')}',
+        playSound: true,
+      );
+    }
+    return savedPath;
+  }
+
+  /// Bir indirmenin parçalarının durduğu klasör. Bir haftadır dokunulmamış
+  /// indirmelerin parçalarını siler.
+  Future<Directory> _openWorkDirectory(String name) async {
+    final root = await (workDirectory ??
+            Directory(p.join((await getApplicationCacheDirectory()).path, 'downloads')))
+        .create(recursive: true);
+    // Hash paylaşım dosyasından gelebilir; klasör dışına çıkmamalı.
+    final directory = await Directory(
+      p.join(root.path, PathHelper.safeFileName(name)),
+    ).create();
+    await for (final entity in root.list()) {
+      final age = DateTime.now().difference((await entity.stat()).modified);
+      if (!p.equals(entity.path, directory.path) && age > const Duration(days: 7)) {
+        await _deleteQuietly(entity);
       }
-      return savedPath;
+    }
+    return directory;
+  }
+
+  Future<String> _moveToDownloads(File file, String name) async {
+    // Android aynı adlı dosyayı kendisi numaralandırır.
+    if (Platform.isAndroid) return AndroidPlatform.moveToDownloads(file.path, name);
+    final path = PathHelper.freePath(await pathHelper.getDownloadsDirectoryPath(), name);
+    try {
+      await file.rename(path);
+    } on FileSystemException {
+      // İndirilenler başka bir diskte olabilir.
+      await file.copy(path);
+    }
+    return path;
+  }
+
+  Future<void> _deleteQuietly(FileSystemEntity entity) async {
+    try {
+      await entity.delete(recursive: true);
+    } catch (e) {
+      Logger.warning('Could not delete temporary download: $e');
     }
   }
 }

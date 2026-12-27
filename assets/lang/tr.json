@@ -45,7 +45,7 @@
   "verifySuccessTitle": "Başarılı",
   "verifySuccessBody": "Dosya başarıyla doğrulandı.",
   "hashMismatchTitle": "Hash Uyuşmazlığı",
-  "hashMismatchBody": "Dosya hash değeri eşleşmiyor, dosya bozulmuş olabilir.",
+  "hashMismatchBody": "Dosya kaydedildi ama yüklenen dosyayla birebir aynı değil.",
 
   "files": "Dosyalar",
   "settings": "Ayarlar",
@@ -77,7 +77,7 @@
   "uploadInterrupted": "Yükleme tamamlanamadı. Tekrar denediğinizde kaldığı yerden devam eder.",
   "uploadChannelFailed": "Yükleme kanalına ulaşılamadı. İnternet bağlantınızı kontrol edin; kategori de dolu olabilir (en fazla 50 kanal).",
   "uploadEmptyFile": "Boş dosyalar yüklenemez.",
-  "downloadIncomplete": "Dosya indirilemedi: bazı parçalar eksik veya dosya bozuk.",
+  "downloadIncomplete": "Dosya tam indirilemedi. Yeniden denersen yalnızca eksik parçalar iner.",
   "moveNameConflict": "taşınmadı: hedef klasörde aynı isimde bir öğe var.",
   "initializationError": "Başlatma hatası",
   "createFolderError": "Klasör oluşturma hatası",

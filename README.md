@@ -57,7 +57,7 @@ Files up to Discord's standard 20 MB upload limit are sent in a single message, 
 | **Virtual File System** | Hierarchical folders and files with drag-and-drop moves, search across all folders, manual ordering (`Move Up` / `Move Down`), renaming, deletion (optionally removing the file's messages from Discord), and file recovery via *Find missing files*. |
 | **Token-Only Setup** | Paste the bot token and the app finds its channels on your server, or creates them in a private category. Settings shows the connected server and lets you switch to another one. |
 | **In-App Preview** | Click an image (up to 50 MB) or a text file (up to 10 MB) to view it without saving it to `Downloads`, and move between files with the arrow keys. Previews are cached on your computer (up to 500 MB), so opening one again makes no request to Discord. Clear the cache in Settings. |
-| **Resumable ~20 MB Chunking** | Files over the limit are split into `20,961,280`-byte segments via `RandomAccessFile`; if the server only accepts smaller files, the app falls back to `10,475,274` bytes. An interrupted upload resumes from the last recorded part when you pick the same file again, even from another folder: progress is stored in the app's own data under the file's SHA-256 hash. |
+| **Resumable ~20 MB Chunking** | Files over the limit are split into `20,961,280`-byte segments via `RandomAccessFile`; if the server only accepts smaller files, the app falls back to `10,475,274` bytes. An interrupted upload resumes from the last recorded part when you pick the same file again, even from another folder: progress is stored in the app's own data under the file's SHA-256 hash. An interrupted download also continues with the missing parts; finished parts wait in the app's cache for up to a week. |
 | **Multi-Device Sync** | Use the same bot on several PCs and phones. Folder changes made at the same time, or while offline, are merged instead of overwriting each other. |
 | **Streaming SHA-256 Verification** | Computes SHA-256 digests over `file.openRead()` streams before upload and after sequential reassembly (`openWrite()`), preventing full-file RAM buffering on large files. |
 | **Encrypted Bot Token** | On Windows the token is encrypted with DPAPI (`CryptProtectData` via `dart:ffi`), bound to your Windows user logon. On Android it is encrypted with an AES-GCM key held in the Android Keystore. Legacy plaintext tokens migrate automatically on startup. |
@@ -99,7 +99,7 @@ flowchart TD
     subgraph Download ["Download & Verification Pipeline"]
         D1["Manifest Message or Share ID"] --> D2["Fetch .links.txt Manifest"]
         D2 --> D3["Resolve Fresh CDN URLs via Bot API"]
-        D3 --> D4["Sequential Part Download to Downloads"]
+        D3 --> D4["Sequential Part Download to App Cache"]
         D4 --> D5["Stream Merge into Target File"]
         D5 --> D6["Compute Stream SHA-256"]
         D6 --> D7{"Matches Expected Hash?"}
