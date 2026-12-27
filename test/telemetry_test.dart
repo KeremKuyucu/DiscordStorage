@@ -11,5 +11,5 @@ void main() {
       eventEndpoint: 'app_opened',
     );
     expect(success, isTrue);
-  });
+  }, skip: 'Sends a real event. Run it on purpose with --run-skipped.');
 }
