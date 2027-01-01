@@ -6,6 +6,7 @@ import 'package:discord_storage/services/secure_storage_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:discord_storage/services/storage_channels.dart';
+import 'package:discord_storage/services/telemetry_service.dart';
 
 class SettingsService {
   static String token = '';
@@ -20,11 +21,17 @@ class SettingsService {
 
   static String languageCode = 'en';
   static bool isDarkMode = false;
+  static bool telemetryEnabled = true;
 
   static const List<String> languageCodes = ['en', 'tr'];
 
   static Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
+
+    // Aşağıdaki şifre çözme veya ağ isteği takılsa da hatalar bildirilebilsin.
+    telemetryEnabled = prefs.getBool('telemetry_enabled') ?? true;
+    storageChannelId = prefs.getString('storage_channel') ?? '';
+    TelemetryService.start();
 
     final rawToken = prefs.getString('bot_token') ?? '';
     token = await SecureStorageService.decrypt(rawToken);
@@ -35,7 +42,6 @@ class SettingsService {
 
     guildId = prefs.getString('guild_id') ?? '';
     categoryId = prefs.getString('category_id') ?? '';
-    storageChannelId = prefs.getString('storage_channel') ?? '';
     server.value = (
       guild: prefs.getString('guild_name') ?? '',
       category: prefs.getString('category_name') ?? '',
@@ -117,5 +123,11 @@ class SettingsService {
     final prefs = await SharedPreferences.getInstance();
     languageCode = code;
     await prefs.setString('language_code', code);
+  }
+
+  static Future<void> saveTelemetry(bool value) async {
+    telemetryEnabled = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('telemetry_enabled', value);
   }
 }

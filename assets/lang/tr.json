@@ -167,5 +167,8 @@
   "previewTruncated": "Dosyanın yalnızca başı gösteriliyor.",
   "previewCache": "Önizleme önbelleği",
   "previewCacheBody": "Önizlediğiniz dosyalar yeniden indirilmesin diye bu cihazda saklanır. En fazla",
-  "clear": "Temizle"
+  "clear": "Temizle",
+  "privacy": "Gizlilik",
+  "telemetry": "Kullanım ve hata bilgisi gönder",
+  "telemetryBody": "Uygulamanın açıldığını ve hataların türünü geliştiriciye bildirir. Dosya adları ve içerikleri gönderilmez."
 }

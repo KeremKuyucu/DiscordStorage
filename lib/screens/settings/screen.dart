@@ -207,6 +207,11 @@ class _SettingsPageState extends State<SettingsPage> {
     SettingsService.saveTheme(dark);
   }
 
+  void _setTelemetry(bool enabled) {
+    setState(() => SettingsService.telemetryEnabled = enabled);
+    SettingsService.saveTelemetry(enabled);
+  }
+
   Future<void> _setLanguage(String code) async {
     await Language.load(code);
     await SettingsService.saveLanguage(code);
@@ -275,6 +280,20 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                 ]),
+                const SizedBox(height: 24),
+                _section('privacy', [
+                  MergeSemantics(
+                    child: _row(
+                      title: Language.get('telemetry'),
+                      detail: Language.get('telemetryBody'),
+                      inline: true,
+                      trailing: Switch(
+                        value: SettingsService.telemetryEnabled,
+                        onChanged: _setTelemetry,
+                      ),
+                    ),
+                  ),
+                ]),
                 // Telefonda kenar çubuğu olmadığı için buradan açılır.
                 if (MediaQuery.sizeOf(context).width < AppShell.phoneWidth) ...[
                   const SizedBox(height: 24),
@@ -321,10 +340,17 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _row({required String title, String detail = '', IconData? icon, required Widget trailing}) {
+  /// [inline] ise [trailing] telefonda da yazının yanında kalır.
+  Widget _row({
+    required String title,
+    String detail = '',
+    IconData? icon,
+    bool inline = false,
+    required Widget trailing,
+  }) {
     final colors = Theme.of(context).colorScheme;
     // Telefonda düğme yazıya yer bırakmaz; alt satıra geçer.
-    final phone = MediaQuery.sizeOf(context).width < AppShell.phoneWidth;
+    final phone = !inline && MediaQuery.sizeOf(context).width < AppShell.phoneWidth;
     final content = Row(
       children: [
         if (icon != null) ...[

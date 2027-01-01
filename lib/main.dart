@@ -9,10 +9,20 @@ import 'package:discord_storage/services/notification_service.dart';
 import 'package:discord_storage/services/localization_service.dart';
 import 'package:discord_storage/screens/settings/service.dart';
 import 'package:discord_storage/services/protocol_service.dart';
+import 'package:discord_storage/services/telemetry_service.dart';
 
 
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Hata metinlerinde dosya adı, yol ve Discord linki bulunabilir; gönderilmez.
+  TelemetryService.configure(
+    app: 'discordstorage',
+    isEnabled: () => SettingsService.telemetryEnabled,
+    userId: () => SettingsService.storageChannelId,
+    sendErrorText: false,
+  );
+  TelemetryService.captureErrors();
 
   await Logger.init();
   Logger.info('Logger initialized.');

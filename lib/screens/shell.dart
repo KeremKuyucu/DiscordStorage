@@ -44,11 +44,7 @@ class _AppShellState extends State<AppShell> {
       repoOwner: 'KeremKuyucu',
       repoName: 'DiscordStorage',
     ).checkForUpdate();
-    TelemetryService.sendEventOnce(
-      appId: 'discordstorage',
-      userId: SettingsService.storageChannelId,
-      eventEndpoint: "app_opened",
-    );
+    TelemetryService.appOpened();
   }
 
   void _open(AppPage page) => setState(() => _page = page);

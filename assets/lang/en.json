@@ -165,5 +165,8 @@
   "previewTruncated": "Only the beginning of the file is shown.",
   "previewCache": "Preview cache",
   "previewCacheBody": "Previewed files are kept on this device so they are not downloaded again. Limit:",
-  "clear": "Clear"
+  "clear": "Clear",
+  "privacy": "Privacy",
+  "telemetry": "Send usage and error information",
+  "telemetryBody": "Tells the developer that the app was opened and what type of error occurred. File names and contents are never sent."
 }

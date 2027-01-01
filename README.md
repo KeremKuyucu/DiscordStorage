@@ -116,7 +116,7 @@ flowchart TD
 - **Android Keystore Token Protection:** On Android the token is encrypted with an AES-GCM key that stays in the device's Keystore, stored with a `keystore:` prefix, and left out of Android backups.
 - **File Payload Scope:** Token encryption protects your **local bot credentials**. File segments uploaded to Discord are stored as standard Discord channel attachments (not client-side encrypted), so keep your storage Discord server private and avoid uploading sensitive files.
 - **Preview Cache:** Files you preview are kept unencrypted in `%LOCALAPPDATA%\com.kk\discordstorage\previews` (on Android, in the app's private storage) until you clear them in Settings or they are pushed out by newer ones. Deleting a file from Discord in the app also deletes its cached copy.
-- **Startup Telemetry & Update Checks:** On launch, DiscordStorage checks the [GitHub Releases API](https://api.github.com/repos/KeremKuyucu/DiscordStorage/releases) for newer builds and sends a single-per-session `app_opened` event via `TelemetryService` (using the storage channel ID or an anonymous generated identifier).
+- **Startup Telemetry & Update Checks:** On launch, DiscordStorage checks the [GitHub Releases API](https://api.github.com/repos/KeremKuyucu/DiscordStorage/releases) for newer builds and sends a single-per-session `app_opened` event via `TelemetryService` (using the storage channel ID or an anonymous generated identifier). Uncaught errors are reported with their type and stack trace, never their message, since it could contain file names or links. Both reports can be turned off under **Settings → Privacy**.
 
 ---
 
