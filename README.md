@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://github.com/KeremKuyucu/DiscordStorage/releases">
-      <img src="https://img.shields.io/badge/version-0.6.4--beta-5865F2?style=for-the-badge" alt="Version 0.6.4-beta" />
+      <img src="https://img.shields.io/badge/version-0.7.0-5865F2?style=for-the-badge" alt="Version 0.7.0" />
     </a>
     <a href="https://github.com/KeremKuyucu/DiscordStorage">
       <img src="https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20Android%2010%2B-0078D4?style=for-the-badge" alt="Windows 10+ and Android 10+" />
@@ -145,7 +145,7 @@ You can open shared files in any of four ways:
 
 ### 1. Install on Windows
 
-1. Download `DiscordStorage_0.6.4-beta_Installer.exe` from [GitHub Releases](https://github.com/KeremKuyucu/DiscordStorage/releases).
+1. Download `DiscordStorage_0.7.0_Installer.exe` from [GitHub Releases](https://github.com/KeremKuyucu/DiscordStorage/releases).
 2. Run the installer (per-user install, no elevation needed). It installs into `%APPDATA%\DiscordStorage`, optionally creates Desktop/Quick Launch shortcuts, and registers the `discordstorage://` protocol handler.
 
 > [!NOTE]
@@ -210,7 +210,7 @@ To package the Windows installer locally with Inno Setup 6:
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
   "/DProjectRoot=$PWD" `
   "/DOutputDir=$PWD\installers" `
-  "/DAppVersion=0.6.4-beta" `
+  "/DAppVersion=0.7.0" `
   ".github\InnoSetup.iss"
 ```
 
