@@ -1,7 +1,7 @@
 # Release Template
 
 Use this file as a template when writing release notes.
-Copy the template below, fill in the `[PLACEHOLDER]` fields, and save it as `RELEASE_X.X.X.md`.
+Copy the template below, fill in the `[PLACEHOLDER]` fields, and save it as `.github/RELEASE_X.X.X.md`.
 
 ---
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 DiscordStorage Release Notes Generator
-Generates RELEASE_<version>.md for GitHub Releases using Google Gemini API.
+Generates .github/RELEASE_<version>.md for GitHub Releases using Google Gemini API.
 """
 
 import argparse
@@ -22,6 +22,7 @@ if sys.platform == "win32":
         pass
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+NOTES_DIR = PROJECT_ROOT / ".github"
 
 
 def get_current_version() -> str:
@@ -234,8 +235,8 @@ def generate_with_agy(version: str) -> str:
     agy_prompt = (
         f"Generate English-only release notes for DiscordStorage v{version}. "
         "1. Inspect the git commit log and recent changes. "
-        f"2. Follow .github/RELEASE_TEMPLATE.md strictly and write 'RELEASE_{version}.md' in English only. "
-        "Create the file directly in the repository root."
+        f"2. Follow .github/RELEASE_TEMPLATE.md strictly and write '.github/RELEASE_{version}.md' in English only. "
+        "Create the file in the .github folder, not in the repository root."
     )
 
     cmd = ["agy", "-p", agy_prompt, "--add-dir", str(PROJECT_ROOT), "--dangerously-skip-permissions"]
@@ -243,9 +244,9 @@ def generate_with_agy(version: str) -> str:
     if res.returncode != 0:
         raise RuntimeError(f"agy CLI exited with code {res.returncode}")
 
-    gh_file = PROJECT_ROOT / f"RELEASE_{version}.md"
+    gh_file = NOTES_DIR / f"RELEASE_{version}.md"
     if not gh_file.exists():
-        raise FileNotFoundError("agy completed but RELEASE_{version}.md was not created.")
+        raise FileNotFoundError(f"agy completed but .github/RELEASE_{version}.md was not created.")
 
     return gh_file.read_text(encoding="utf-8")
 
@@ -296,15 +297,16 @@ def main():
         print(f"[!] Unknown engine: {engine}")
         sys.exit(1)
 
-    gh_file = PROJECT_ROOT / f"RELEASE_{version}.md"
+    gh_file = NOTES_DIR / f"RELEASE_{version}.md"
     gh_file.write_text(gh_notes, encoding="utf-8")
+    gh_path = gh_file.relative_to(PROJECT_ROOT).as_posix()
 
-    print(f"\n[+] Successfully saved GitHub release notes: {gh_file.name}")
+    print(f"\n[+] Successfully saved GitHub release notes: {gh_path}")
 
     print("\n=== Next Steps ===")
-    print(f"1. Review {gh_file.name}")
+    print(f"1. Review {gh_path}")
     print("2. Commit and push:")
-    print(f"   git add -f {gh_file.name}")
+    print(f"   git add -f {gh_path}")
     print(f"   git commit -m \"docs: add release notes for v{version}\"")
     print(f"   git push origin main")
     print(f"   git tag v{version}")

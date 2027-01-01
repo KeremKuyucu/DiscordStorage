@@ -483,7 +483,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           VERSION="${{ needs.windows.outputs.version }}"
-          NOTES_FILE="RELEASE_${VERSION}.md"
+          NOTES_FILE=".github/RELEASE_${VERSION}.md"
 
           if [ -f "$NOTES_FILE" ]; then
             echo "Release notes already exist in repository: $NOTES_FILE"
@@ -501,7 +501,7 @@ jobs:
           VERSION="${{ needs.windows.outputs.version }}"
           TAG="v${VERSION}"
           TITLE="DiscordStorage v${VERSION}"
-          NOTES_FILE="RELEASE_${VERSION}.md"
+          NOTES_FILE=".github/RELEASE_${VERSION}.md"
 
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
