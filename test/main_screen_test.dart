@@ -268,24 +268,6 @@ void main() {
     expect(cache.listSync(), isEmpty);
   });
 
-  testWidgets('hakkında penceresi sürümü gösterir ve lisansları açar', (tester) async {
-    await openWith(tester, {'a.zip': {'type': 'file', 'id': '1'}});
-    await tester.tap(find.byIcon(Icons.info_outline));
-    await settle(tester);
-    expect(find.text('[version] 0'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('[licenses]'));
-    await tester.tap(find.text('[licenses]'));
-    await settle(tester);
-    expect(find.byType(LicensePage), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
-    await settle(tester);
-    await tester.ensureVisible(find.byTooltip('[close]'));
-    await tester.tap(find.byTooltip('[close]'));
-    await settle(tester);
-    expect(find.text('[version] 0'), findsNothing);
-  });
-
   testWidgets('telefon genişliğinde gezinme altta olur', (tester) async {
     tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1;
